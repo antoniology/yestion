@@ -1,183 +1,466 @@
-# Yestion — visual language
+# Yestion — visual language and UX principles
 
-The reference for how this app should look. Written before the rework described
-at the bottom, so it states the direction rather than describing the code.
+Yestion is a calm, local-first academic workspace and active-recall studio for
+macOS. Its foundation is deliberately simple: Markdown pages, `.qz` exam papers,
+a KaTeX editor, PDF export, and the in-process `pi` agent. This document
+describes the visual and interaction direction of the app. It is the reference
+for how Yestion should look, and it explains why the current interface makes the
+choices it does.
+
+The reference is **Octarine**: warm, quiet, batteries-included, and opinionated
+about writing rather than about chrome. The goal is not decoration. It is a
+surface that disappears while you read and write, and becomes keyboard-fast when
+you need to navigate.
 
 ## The brief
 
-Yestion is a local, files-first notebook for one person's school year — math with
-LaTeX, PDFs of past papers, images, tables, CJK next to Latin — with a coding
-agent living in a side panel. It is open all day, next to a browser.
+A school year is long, and the app is open all day next to a browser. It should
+feel like paper and a good desk, not a dashboard:
 
-The complaint that started this: *"it still feels like a 5 year old Android
-phone, not a brand new iPhone."* That is not a request for decoration. It is a
-request for the things Apple is good at: one material system, real typographic
-hierarchy, and chrome that stays out of the way of the content.
+- **Writing first.** The page is the product. Chrome recedes until called.
+- **Warm, not sterile.** Paper is warm off-white; dark mode is soft charcoal,
+  never pure black. Hairlines are quiet, not high-contrast rails.
+- **One system.** One spacing scale, one type scale, one accent, one border
+  treatment. Fewer materials, used consistently.
+- **Keyboard-first.** Navigation and commands should never require the mouse.
+  `Cmd+K` is the front door to the app; `[[` is the front door to a page.
+- **Calm AI.** Help is available where the writing happens, but never edits
+  silently and never takes over the page.
 
-## The idea: paper and glass
+## Aesthetic and palette
 
-Every surface is one of two things, and the rule is the same everywhere:
+The material rule is **warm paper, quiet glass, one hairline**. A surface is
+either:
 
-- **Paper** — holds your notes. Opaque, full-bleed, no border, no shadow, no
-  radius. The document is not a widget.
-- **Glass** — acts on your notes. Translucent, blurred, thin, quiet. Navigation,
-  tabs, toolbars, panels, popovers, menus.
+- **Paper** — the document and reading surface. Opaque, full-bleed, no shadow,
+  no rounded card.
+- **Chrome** — sidebar, tabs, toolbars, popovers, command palette. A slightly
+  lifted surface with a 1px hairline, generous padding, and a soft edge. No
+  heavy blur or stacked shadows; translucency is a hint, not a material.
 
-A reader should be able to tell, without thinking, which parts are theirs and
-which parts are the app's. Today the app has four floating cards and a flat
-toolbar band, all with the same radius and the same shadow — so nothing means
-anything.
+Avoid harsh `#000` / `#fff` contrast. Ink is a warm near-black; paper is a warm
+near-white. In dark mode, charcoal panels separate by luminance and a hairline,
+not by pure-black holes.
 
-### What this replaces
+### Core tokens
 
-| Before | Why it read as dated |
+Light:
+
+```
+--paper          #faf7f1   the page
+--surface        #f3eee4   chrome / sidebar
+--surface-2      #ece4d6   hover, selected row, field fill
+--ink            #2d2823   primary text
+--ink-2          #6b6257   secondary text
+--ink-3          #9a9084   metadata, placeholder
+--hairline       rgba(45, 40, 35, 0.10)
+--accent         #a86a4a   terracotta: one accent, used sparingly
+--accent-soft    rgba(168, 106, 74, 0.12)
+--success        #5f7f67   muted sage
+--warning        #a4793f   muted ochre
+--danger         #a4574f   muted clay
+```
+
+Dark:
+
+```
+--paper          #1b1a18
+--surface        #23211e
+--surface-2      #2b2824
+--ink            #ece5d9
+--ink-2          #b3a99b
+--ink-3          #857b6f
+--hairline       rgba(236, 229, 217, 0.12)
+--accent         #c58a62
+--accent-soft    rgba(197, 138, 98, 0.16)
+--success        #89a58d
+--warning        #c39a62
+--danger         #c47b72
+```
+
+The shipped token names in `themes.ts` are the implementation of this palette
+(`--bg`, `--panel-bg`, `--paper`, `--text`, `--muted`, `--muted-2`, `--muted-3`,
+`--accent`, `--border`, `--field-bg`, `--hairline`, the `--shadow-*` family).
+Every preset
+is a **complete** palette, not a partial override: a missing editor token used
+to fall back to the browser's default colour, which reads as black-on-black in
+dark themes. Warm shadows are shared by every preset, so a theme swap never
+introduces a cold blue-grey edge.
+
+### Theme presets
+
+Themes are CSS-variable palettes applied at the root, so they reach the editor,
+sidebar, tabs, modals, PDF print host, and the `.qz` exam runner without any
+component opting in:
+
+| Preset | Kind | Character |
+| --- | --- | --- |
+| Follow macOS System | system | resolves to light/dark at apply time |
+| Octarine Dark | dark | soft charcoal, terracotta accent |
+| Warm Paper Light | light | warm off-white paper, clay accent |
+| Midnight Slate | dark | cooler charcoal, restrained accent |
+| Sage Mist | light | green-grey paper |
+| Solarized Warm Light | light | low-contrast warm paper |
+
+Rules:
+
+- **Hairlines are 1px and low contrast.** Use them to separate chrome from
+  paper, rows in a list, and the edge of a popover. Do not outline every card.
+- **One accent.** Terracotta marks focus, active navigation, links, and the
+  primary action. Semantic colours are muted and only used for state.
+- **Whitespace is the main hierarchy tool.** Prefer 24/32/48px gaps over
+  dividers, boxes, and uppercase labels.
+- **Radii are small and functional.** 6–10px for fields and popovers; the page
+  and sidebar are square-edged. No pill-shaped chrome.
+- **No decorative gradients in the UI.** Gradients belong to the app icon, not
+  to buttons, headings, or panels.
+- **Shadows only for floating surfaces.** A popover may use one soft shadow;
+  the page and sidebar never do.
+
+## Typography and editor experience
+
+- **Chrome:** the platform system UI face (SF Pro on macOS), sentence case.
+- **Reading:** a comfortable serif is available for academic reading, with
+  **Computer Modern** bundled for maths-heavy pages and PDF export. The default
+  remains the system face; the reading face is a choice, not a costume.
+- **Maths:** KaTeX everywhere. `$inline$` and `$$display$$` render in the editor,
+  in preview, and in exported PDFs. Do not degrade formulas to images.
+- **Code:** a mono face only for code and the Markdown source view.
+
+Type scale:
+
+| Role | Size | Weight | Where |
+| --- | --- | --- | --- |
+| large title | 32 | 650 | page title, welcome |
+| title | 24 | 620 | h1 in a document |
+| heading | 18 | 600 | h2 |
+| body | 15 | 400 | prose, leading 1.65 |
+| ui | 13 | 450 | sidebar, buttons, tabs |
+| label | 12 | 500 | toolbar, breadcrumb, metadata |
+| micro | 11 | 550 | counts, shortcuts |
+
+Rules:
+
+- Sentence case for every label. No uppercase eyebrows or tracked-out all-caps.
+- Tighten tracking slightly as type grows; leave body at 0.
+- The editor is **distraction-free WYSIWYG** (TipTap). Markdown syntax such as
+  `**bold**` becomes formatting as you type; source mode is available when you
+  want the bytes.
+- **Slash commands** (`/`) are the primary insert surface: heading, list,
+  table, maths, image, page break, columns, quiz. The menu should be fast,
+  keyboard-navigable, and dismissible with Escape.
+- **Focus Mode** dims everything except the current sentence or paragraph.
+  It is a reading/writing aid, not a separate document mode; `Cmd+K` and
+  navigation still work while it is on.
+- **No animation on keyboard-initiated actions.** Tab switching, focus mode,
+  command palette opening, and slash-menu navigation must feel instant.
+  Transitions are reserved for pointer gestures and surface entrances.
+
+## The icon system — zero emoji
+
+Interface icons are **strictly monochrome line art**, drawn on a 24×24 grid with
+a `1.5px` stroke and `currentColor`. There is no emoji in the chrome: no 📁, no
+📘, no ⚙, no 📎. An emoji is a platform-dependent, full-colour glyph in a
+one-colour interface, and it is the strongest "toy" signal an app can carry.
+
+`src/renderer/src/icons.ts` is the single source of interface icons:
+
+- `iconSvg(name, size)` returns markup for `innerHTML` sites.
+- `iconEl(name, size)` returns an element for DOM sites.
+- `applyIcon(slot, icon, size)` is used where a **file's own icon** must win:
+  the sidebar tree, page title, breadcrumb, and an in-page page reference.
+
+Everything else is line art, so nothing depends on whichever emoji font the
+platform ships and nothing inherits an emoji's colour. A page may still wear its
+own emoji or custom icon — that is document content, not chrome. Deliberately
+kept as typographic glyphs: `✕ ↑ ↓ ⏎ ⇧ ⌘` and the theme's own coloured
+affordances (todo boxes, warning edges, drag cues).
+
+## Layout hierarchy
+
+```
+┌──────────────┬─────────────────────────┬────────────────┐
+│ ◀ ▶  tabs         +      ∥  ✦  ⤢  ⚙  │   38px titlebar │
+├──────────────┼─────────────────────────┴────────────────┤
+│ Folder ⌄     │  Note title        ——  H1 · H2 · H3      │  two-zone band
+│ Search ⌘K    ├──────────────────────────────────────────┤
+│ ▦ ▤ ▥ ◇ ⌂ ✓ ▨ │                                          │
+│ Pinned       │        paper — 700px reading column      │
+│ Notes tree   │        (centred, cursor-aware gutter)    │
+│              │                                          │
+│ ┌──────────┐ │                                    123 w │
+│ │ calendar │ │                                    stats │
+│ └──────────┘ │                                          │
+├──────────────┤                                          │
+│ New page     │                                          │
+└──────────────┴──────────────────────────────────────────┘
+```
+
+- **One flush titlebar** across the top, holding the traffic-light inset,
+  navigation, open tabs, and view switches. It is a sibling of the app shell so
+  the drag strip spans the whole window.
+- **The note header is a flush two-zone band**, not a floating card. The left
+  zone carries the page identity (icon, title, breadcrumb); the right zone
+  carries quiet metadata and actions. One hairline under the band separates it
+  from paper — no shadow, no card radius.
+- **The reading column is 700px**, centred in the paper. Headings get a
+  cursor-aware left gutter: `H1`, `H2`, `H3` tags appear only while the caret is
+  in the block (or the block is hovered), then fade back so the margin is quiet
+  while reading.
+- **A floating stats pill** sits bottom-right over the page: word count and
+  reading time, low contrast, never in the document flow.
+- **The sidebar is a three-zone column**: (1) workspace switcher and 7-mode
+  strip at the top, (2) scrolling pinned list + notes tree in the middle, (3) a
+  docked calendar above the footer at the bottom. The calendar is chrome: it is
+  drawn even before a folder is open, so the sidebar always has its footing.
+- **Row heights come from one scale**: 24 / 28 / 32, not from padding picked
+  per component.
+
+## The 7-mode sidebar
+
+The top of the sidebar is a fixed three-part workspace header: the **workspace
+switcher** (`Folder ⌄`) and the **search button** (`Cmd+K`), then a **seven-icon
+mode strip**. The mode strip is a radio group, not a menu; the active mode is a
+soft fill plus a hairline, and the mode persists across launches.
+
+| Mode | What it shows |
 | --- | --- |
-| Four rounded cards (sidebar, toolbar, page) floating on a grey backdrop, every one with `--r-xl` and `--shadow-sm` | The SaaS-card kit: one radius and one shadow for every level of hierarchy |
-| A chrome band split across a floating top strip and a separate toolbar card | Two systems doing one job |
-| 12.5–13.5px for every label at every level | No type scale, so no hierarchy |
-| Breadcrumb, font, size, export, preview, split and display in one undifferentiated row | Four kinds of control with one weight |
-| Emoji as icons (🗂️ 📘 ✖ ⤢ ⎙ ⚙) | The strongest "toy" signal in the app |
+| **Notes** | The folder tree of Markdown pages and `.qz` papers. |
+| **Templates** | Reusable page templates; create a page from one. |
+| **Views** | Recently Written, Pending Tasks, Exam Papers (`.qz`), All Notes. |
+| **Graph** | The `[[wikilink]]` network over the same files. |
+| **Inbox** | `Inbox.md` as a quick-capture surface. |
+| **Tasks** | Every `- [ ]` checkbox aggregated across the workspace. |
+| **Files & Media** | Images, scans, PDFs, and other attachments. |
 
-## Colour
+Below the strip, the **Pinned** section is persistent and appears in every mode.
+Pins are per-workspace and stored locally; they are a navigation aid, never a
+second copy of the file.
 
-Kept: the 8 themes and the derivation in `themes.ts`. It is the app's best
-existing system and it is not the problem — a theme swap should keep working.
+The **Notes** tree is deliberately clean: it hides `Daily/`, `Weekly/`,
+`Inbox.md`, and the hidden attachment folders, because those surfaces are
+reachable through the calendar, Inbox mode, and Files & Media instead. There is
+**no `Bin` folder**. Deleting a page moves the file to the macOS native Trash
+(`shell.trashItem`), so the workspace never accumulates an in-app graveyard and
+a deletion is still recoverable in Finder.
 
-Added: the paper is not the same white as the tools. `--paper` sits a hair above
-`--panel-bg`, and glass never uses a flat fill. In the dark themes it also has
-to *clear the backdrop* — `clear()` in `themes.ts` lifts a panel that would
-otherwise be the same colour as the surface it sits on, which is what lets the
-cards go without an edge.
+## Daily and Weekly Desk calendar
 
-```
---paper        #ffffff   the page itself       (light theme)
---glass        rgba(255,255,255,0.78)          the chrome over it
---field-bg     rgba(0,0,0,0.045)               a field's fill, in place of its outline
---ink          #1c1c1b   text, one notch off black
---ink-2        #55544f   secondary
---ink-3        #8a8983   labels, metadata
---accent       #2b5fd9   one accent, nowhere else
-```
+A monthly calendar is **docked at the bottom of the sidebar**. It is a desk
+calendar, not a widget: week numbers (`WN`) are shown in the first column, days
+with a note carry a small indicator dot, and clicking a day opens that note.
 
-## Type
+Notes are plain files with human-readable titles derived from the date:
 
-One family: the platform system font, which already ships optical sizing and
-per-size tracking. No display face — a "distinctive" serif here would be
-decoration, not information.
+- `Daily/YYYY-MM-DD.md` → **Wednesday, November 25**
+- `Weekly/YYYY-Www.md` → **Week 48**
 
-Tracking is a function of size, never a single value: tighten as it grows,
-leave body at 0, open up the smallest sizes.
+The calendar is **stutter-free by construction**:
 
-| Role | Size | Weight | Tracking | Where |
-| --- | --- | --- | --- | --- |
-| large title | 32 | 700 | −0.022em | the page's own title |
-| title | 22 | 640 | −0.017em | h1 in a document |
-| heading | 17 | 620 | −0.012em | h2 |
-| body | 15 | 400 | 0 | a document's prose, leading 1.65 |
-| ui | 13 | 450 | 0 | sidebar rows, buttons, tabs |
-| label | 12 | 500 | +0.005em | toolbar, breadcrumb, metadata |
-| micro | 11 | 550 | +0.01em | counts, ⌘ hints |
+- Creating a daily or weekly note opens it **optimistically in memory** — the
+  tab, title, and calendar dot paint before the file round-trip completes.
+- The filesystem watcher is aware of the app's own writes and suppresses the
+  resulting event, so the note never flickers closed and reopened while saving.
+- The calendar re-reads only what changed; it does not rebuild the whole grid on
+  every keystroke or every watcher tick.
 
-Sentence case for every label. No uppercase eyebrows, no tracked-out all-caps,
-no middle-dot meta strings.
+## Tabs
 
-## Layout
+Tabs are **Obsidian-style but deduplicated**: opening the same file twice
+activates the existing tab instead of creating a second one. Tabs preserve more
+than a path — each tab remembers its scroll position, cursor selection, and (for
+a `.qz` paper) the live exam attempt and timer state.
 
-```
-┌────────────┬──────────────────────────────────────────────┐
-│            │  ◀ ▶   Notebook ⌄            Light  ▦ ▥ ▤   │  glass
-│  glass     ├──────────────────────────────────────────────┤
-│  sidebar   │  Tab  Tab  Tab  +      Note / Math / Q1      │  glass
-│            │                        Helvetica 15  PDF ⬤   │
-│            ├──────────────────────────────────────────────┤
-│            │                                              │
-│            │            paper — the document              │
-│            │            (640px measure, centred)          │
-│            │                                              │
-└────────────┴──────────────────────────────────────────────┘
-```
+- `Cmd+T` opens a new blank tab, `Cmd+W` closes the current tab, and
+  `Cmd+Shift+T` reopens the most recently closed tab.
+- Tabs can be dragged to reorder; the shown page follows its tab.
+- The open tab set is restored on launch.
+- `Ctrl+Tab` / `Ctrl+Shift+Tab` cycle, `Cmd+1…9` jump directly, and the app menu
+  exposes the same commands as a second path.
 
-- One chrome band above the paper, not a card. Tabs and document controls are
-  two rows of it, separated by a hairline rather than by a gap and a shadow.
-- The document is full-bleed: the page scrolls under the chrome, which is
-  translucent, so the top edge of the content is never a hard cut.
-- The sidebar is glass and runs the full height. No margin, no radius.
-- Row heights come from one scale: 24 / 28 / 32, not from padding picked per
-  component.
+## Settings and keybinds
+
+`Cmd+,` opens a two-column Settings modal: a nav rail on the left (Appearance &
+Themes, Editor & Typography, Keybinds, Agent, About) and one pane at a time on
+the right. It inherits the active theme tokens like every other surface.
+
+- **Appearance & Themes** chooses the workspace and a theme preset. Presets are
+  swatches, not a raw dropdown, but a plain `<select>` remains for keyboard use.
+- **Editor & Typography** sets the reading font, size, and counting mode.
+- **Agent** configures `pi`: providers, models, the default model, thinking
+  level, and live status. Provider keys are stored in the **macOS Keychain**;
+  anything already in `~/.pi/agent` is imported on first run.
+- **Keybinds** is the central registry. Every navigation, tab, sidebar, focus,
+  and daily-note shortcut is described in one place
+  (`src/renderer/src/keybinds.ts`), matched by one capture-phase listener, and
+  editable from this pane.
+
+The keybind registry stores a shortcut as a canonical string
+(`Meta+Shift+T`, `Ctrl+Tab`) so the same value can be recorded, rendered in a
+pill, compared for conflicts, and persisted without representations drifting.
+Recording a combination **checks for conflicts before saving** and names the
+command that already owns it; every binding can be reset individually, and the
+whole registry can be reset to defaults. Menu accelerators remain as a second
+path because macOS fires them without a renderer key event.
+
+## AI philosophy
+
+AI is **optional and non-intrusive**.
+
+- **Default:** the in-process `pi` agent in an optional sidebar. It can read,
+  write, and search the workspace, and the user can close it entirely.
+- **One harness.** Yestion ships `pi`; the Settings Agent pane configures it
+  directly. There is no second harness to choose, and no "Off means a different
+  agent" ambiguity.
+- **Inline selection rewrite:** select a passage, describe the change, and
+  review a **diff preview** before accepting. The original text is undoable.
+  This is Octarine's writing-assistant model, applied to academic prose.
+- **No silent edits.** The agent may propose and write when asked, but the UI
+  must show what changed and keep an undo path.
+- **Local by default.** Notes stay in the chosen folder. Provider keys stay in
+  the macOS Keychain. A local model is a first-class option; a cloud provider
+  receives only the prompt and context the user sends.
 
 ## Motion
 
-Kept from the existing system, which is already right: `--dur-fast` 140ms,
-`--dur` 240ms, `--dur-slow` 380ms, `--ease` `cubic-bezier(.16,1,.3,1)`,
-asymmetric exit, `@starting-style` entrances, press feedback, `prefers-reduced-motion`.
+- Durations: 140ms for press/focus feedback, 240ms for popovers, 380ms for
+  larger surface changes.
+- Easing: `cubic-bezier(.16, 1, .3, 1)`, asymmetric exits.
+- Honour `prefers-reduced-motion`.
+- **Nothing animates on a keyboard-initiated action.** Keyboard speed is part of
+  the design, not an optimisation.
 
-Added: nothing that animates on a keyboard-initiated action. Switching tabs with
-⌘1–9 happens hundreds of times a day and must be instant.
+## Technical foundations that must not regress
 
-## The self-check
+The visual direction must never compromise the file model or the editor's
+round-trip guarantees.
 
-What would a generic model produce for "make a notes app feel like a new iPhone"?
-A warm cream background, a serif display face, a tracked all-caps eyebrow above
-each section, identical rounded cards with one shadow, and a fade-and-slide
-entrance on everything. This direction does the opposite: it removes cards,
-removes colour, removes uppercase, and spends the whole budget on the type scale
-and on one material rule.
+### Electron architecture
 
-## Rework log
+```
+src/main      Electron main process: workspace filesystem, watcher, daily and
+              weekly notes, agent, printing, settings, vault, Trash
+src/preload   contextBridge API; src/preload/index.d.ts is the renderer contract
+src/renderer  UI, TipTap editor, quiz runner, agent panel
+```
 
-- **Slice 1 — paper and glass.** Chrome becomes one translucent band; the page
-  and sidebar stop being cards; the type scale above; the toolbar row regrouped.
-  - `--paper`, `--glass` and `--glass-line` are derived per theme in
-    `themes.ts` (`deriveTokens`), so all eight themes get the rule for free.
-  - The command row no longer floats in the centre of the window: workspace and
-    theme sit at the left with the nav buttons, the view toggles alone at the
-    right, and the workspace menu hangs off the switcher.
-  - The document controls (font, size, PDF, preview, split, display) are one
-    cluster behind a hairline, all at `--t-label`, so "where am I" and "what can
-    I do" stop being the same line of grey text.
-  - **No `backdrop-filter` on the shell.** It makes an element a stacking
-    context, which trapped the z-index of the popovers hanging out of the band
-    (`#ws-menu`, export, display) and let the page paint over them. It was also
-    invisible — the band sits on a flat backdrop. It returns when the page
-    scrolls under the chrome, on a wrapper with no popovers in it.
-  - **Outline trimmed.** Two heading levels, collapsed by default, capped at
-    34vh. A twelve-row `Act * Scene *` list was taking the sidebar.
+- `contextIsolation` is on. Renderer code calls `window.api.*` only, never
+  `ipcRenderer` directly.
+- A new capability needs three pieces: an `ipcMain.handle` in
+  `src/main/index.ts`, a forwarder in `src/preload/index.ts`, and its signature
+  in `src/preload/index.d.ts`.
+- Main → renderer pushes use `webContents.send` plus an `on…` subscriber that
+  returns an unsubscribe function.
+- Filesystem, dialogs, PDF printing, agent execution, settings, and Trash stay
+  in main. Rendering, editing, calendars, and the save queue stay in the
+  renderer.
+- **Quit is clean.** `before-quit` stops the watcher, disposes the `pi` session,
+  destroys the print host, closes the vault, destroys every window, and exits
+  directly, so `Cmd+Q` leaves no orphaned process behind.
 
-- **Slice 2 — line art, no outlines.** The chrome stops wearing emoji and stops
-  drawing hairlines.
-  - `icons.ts` is now the one source of interface icons: a 24×24 grid, 1.8
-    stroke, `currentColor`. `iconSvg()` for `innerHTML` sites, `iconEl()` for
-    element sites, and `applyIcon()` for the slots where a *file's own* icon has
-    to win — the sidebar tree, the page title, the breadcrumb, the in-page page
-    reference. Everything else is line art, so nothing depends on whichever
-    emoji font the platform ships and nothing inherits an emoji's colour.
-  - **Every chrome hairline is gone.** A field is a fill (`--field-bg`,
-    `--field-line`, derived from the *text* colour so it is legible in all eight
-    themes). A popover is glass plus `--shadow-popover`. A separator is space.
-  - Dark themes were the hard case: they carried a rule drawing a 1px edge round
-    every card because two of the eight themes define a panel the same colour as
-    the backdrop. `clear()` in `themes.ts` derives a panel that clears the
-    backdrop — measured per channel — so the card is legible without an edge,
-    and the rule is deleted rather than special-cased.
-  - In-page references are one shape: a mark, the name, and a quiet rule under
-    the name. No fill — a reference that sits in a tinted pill reads as a button
-    pasted into the sentence, and Notion has it right: mark, name, underline.
-    The rule belongs to the name alone (`border-bottom` on a `.chip-name` span,
-    not on the chip) so it starts where the words start instead of running under
-    the mark, and it is drawn in `currentColor` at a fixed fraction so it stays
-    a shade quieter than the words in every theme. A page wears its own emoji,
-    or the file outline when it has none (`[[Page]]` with no icon used to render
-    as a bare title — a reference with nothing in front of it). A file wears a
-    paperclip, redrawn as line art rather than the 📎 it used to be.
-  - Deliberately kept: typographic glyphs (`✕ ↑ ↓ ⏎ ⇧ ⌘`), the theme's own
-    coloured affordances (todo boxes, warning edges, drag cues), and all
-    document content.
+### Save path
 
-### Next
+Saves are debounced and queued in `src/renderer/src/main.ts`
+(`enqueueSave` → `drainSaveQueue` → `window.api.wsSave`). An unedited page writes
+back the **original loaded Markdown bytes**, so viewing a page never reformats
+it. Rich edits use `richEditor.getMarkdown()`; source edits come from CodeMirror.
+Main writes through `serializePageFile(title, icon, body)`:
 
-- Frameless title bar (`titleBarStyle: 'hiddenInset'`): the band becomes the
-  window's top edge, so there aren't two bars stacked at the top of the window.
-  Needs the traffic-light inset in the sidebar and `-webkit-app-region` on the
-  band with `no-drag` on every control in it.
-- Content scrolling under the chrome, which is when the blur comes back.
+```
+---
+title: <yaml-escaped title>
+icon: <yaml-escaped icon, only if set>
+---
 
+<body>
+```
+
+`parsePageFile` is the only front-matter parser: CRLF tolerant, tolerant of an
+empty block, and it heals legacy double-escaped values.
+
+### TipTap Markdown round-trips
+
+Custom syntax has a parse path and a serialize path. Open an unedited page and
+save it: the bytes must be unchanged. Every supported construct must survive a
+save → close → reload cycle.
+
+- **Highlights:** `<h>text</h>` is yellow; `<h><g>…</h>`, `<h><b>…</h>`,
+  `<h><p>…</h>`, `<h><v>…</h>`, `<h><o>…</h>`, `<h><r>…</h>` are coloured.
+  `<h>` must stay an inline tag in the lenient HTML-block rule, or its inner
+  Markdown comes back as raw text.
+- **Maths:** `$inline$` and `$$display$$`; multiline display math uses
+  `$$\n…\n$$`. `\(…\)`, `\[…\]`, and bare LaTeX environments are accepted on
+  read. Empty maths serializes as `$\; $` / `$$\;$$` so it does not collapse.
+  TeX whitespace is user-authored; do not normalise it.
+- **Line structure:** `breaks: true` makes every newline a real break. An empty
+  paragraph serializes as a lone `\`, a hard break as `\`, and a trailing break
+  in a paragraph emits only `\` (no extra blank line). A document ending in a
+  break gets a terminating newline on save. CJK emphasis repair inserts a
+  zero-width space in memory and strips it before writing.
+- **Tables:** default pipe tables; `repairTables` runs on read only and tolerates
+  a trailing `\` after the final pipe and short separator rows. Simple tables
+  stay pipes. Styled tables (`borderless`, `latex`/booktabs) and complex cells
+  serialize as complete HTML `<table>` with `data-table-style` /
+  `data-bold-axis`; never downgrade them to pipes or drop the wrapper.
+- **Raw HTML / inline SVG:** diagrams and embeds are atomic `rawHtml` nodes
+  whose exact outerHTML is written back verbatim. Do not sanitise, pretty-print,
+  re-escape, or reorder them. Cosmetic `<div align>` wrappers around plain
+  images are the one narrow exception and become normal image nodes.
+- **Images:** relative paths are canonicalised (`%20`, `%28`, `%29`) so
+  filenames with spaces or brackets round-trip. Resized/aligned images are raw
+  inline `<img width=… data-align=…>`; markdown has no native size syntax.
+- **Other HTML-backed blocks:** `<div data-type="page-break">`, columns
+  (`<div data-ycols>` / `<div data-ycol>`), and raw HTML blocks each need both
+  parse and serialize sides preserved.
+
+### `.qz` exam engine
+
+A `.qz` file is a full exam, quiz, or flashcard deck: YAML front matter, then
+descriptor tags and blocks. `src/renderer/src/qz.ts` is pure TypeScript and
+`src/renderer/src/quiz-pane.ts` owns the runner.
+
+- Descriptors: `<type = exam|quiz|flashcard>`, `<page = cont|sep>`,
+  `<timing = …|individual>`, `<passage = true|false>`.
+- Blocks: `<text>`, `<scoring>`, `<passage:id>`, `<q:type …>`; question types
+  are `mcq`, `tf`, `blank`, `short`, `long`, `num`, `match`, `order`, `card`,
+  `free`.
+- Body conventions: `- [x]` options, `{{answer|alternative}}` blanks,
+  `left :: right` pairs, numbered ordering items, `<answer>`, `<unit>`,
+  `<tolerance>`.
+- Unknown types degrade to `free`; malformed descriptors become parse errors;
+  every tag is stripped before a Markdown renderer sees a prompt.
+- The runner never opens the paper in the page editor and never saves it back
+  through `wsSave`. In-flight attempts live under `.yestion/attempts/` and the
+  `.qz` file is read-only.
+- The exam runner inherits the active theme tokens, including the reading column
+  width and the zero-emoji icon set.
+
+### Compatibility identifiers
+
+Internal names that appear on disk or in serialized DOM are **not** part of the
+visual language. Do not rename these without a migration:
+
+- `.yestion/` workspace markers, vault folders, and `.yestion/attempts/` files.
+- `data-type="yestion-*"` DOM markers and other internal parse/serialize tokens.
+- Existing `.md` and `.qz` files; the file format is unchanged.
+- The `YESTION_*` environment variables used by tests and development tools.
+
+User-facing names, window titles, macOS menu labels, the Keychain service name,
+and the app-data identifier all use **Yestion**.
+
+## Implementation status
+
+| Direction | Status |
+| --- | --- |
+| Warm paper / charcoal palette, hairlines | Working — Octarine presets |
+| Multi-preset CSS-variable theme system | Working |
+| TipTap WYSIWYG, source mode, KaTeX, PDF | Working |
+| Slash commands, Computer Modern | Working |
+| 3-zone sidebar and 7-mode switcher | Working |
+| Daily / Weekly Desk calendar | Working |
+| Zero-emoji 1.5px vector icon pack | Working |
+| Obsidian-style deduplicated tabs | Working |
+| Keybind registry and Settings modal | Working |
+| Backlinks, YAML Table/Kanban views | Planned |
+| Inline AI rewrite with diff preview | Planned |
+| Quick Capture, iPhone QR exam capture | Planned |

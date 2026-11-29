@@ -52,7 +52,16 @@ import {
   createWorkspace,
   validateWorkspace,
   convertToWorkspace,
-  convertLoosePage
+  convertLoosePage,
+  workspaceIndex,
+  workspaceTasks,
+  toggleTask,
+  workspaceGraph,
+  workspaceMedia,
+  readInbox,
+  addInboxItem,
+  toggleInboxItem,
+  serializePageFile
 } from './workspace'
 import { logLine } from './log'
 // Type-only: the shape the renderer sends for a print job. Erased at compile
@@ -166,7 +175,7 @@ async function createWindow(): Promise<BrowserWindow> {
     // bar stacking a second bar above the app's own. The top strip of both
     // columns is the drag handle — see the app-region rules in styles.css.
     titleBarStyle: 'hiddenInset',
-    trafficLightPosition: { x: 16, y: 16 },
+    trafficLightPosition: { x: 16, y: 12 },
     backgroundColor: themeBackground(theme),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -250,6 +259,18 @@ const pendingChanges = new Set<string>()
 // dump the caret at the end of the document. Anything NOT in here is an
 // agent / external editor change and must refresh the UI.
 const selfWrites = new Map<string, { body: string; at: number }>()
+
+/** Record bytes this app just wrote, so the watcher treats their echo as ours. */
+function rememberSelfWrite(root: string, rel: string): void {
+  try {
+    selfWrites.set(rel.replace(/\\/g, '/'), {
+      body: readFileSync(join(root, rel), 'utf-8'),
+      at: Date.now()
+    })
+  } catch {
+    /* binary or missing: the watcher will simply treat it as external */
+  }
+}
 
 let watchedRoot: string | null = null
 
@@ -895,8 +916,8 @@ function registerWorkspaceHandlers(): void {
       /* new page */
     }
     await savePage(abs, payload.title, payload.icon, payload.body)
-    // Removing a link exiles the page to bin/; adding one adopts it. Skipped in
-    // encrypted workspaces (everything there is a ciphertext blob).
+    // Adding a link adopts the target under this page. Removing one never moves
+    // a file (there is no workspace Bin). Skipped in encrypted workspaces.
     if (!currentVault()) {
       try {
         const moves = await organizeAfterSave(root, payload.relPath, beforeBody, payload.body)
@@ -931,17 +952,138 @@ function registerWorkspaceHandlers(): void {
   ipcMain.handle('ws:create', async (_e, payload: { parentRel: string | null; title: string }) => {
     const root = getWorkspace()
     if (!root) return null
-    return createPage(root, payload.parentRel, payload.title)
+    const page = await createPage(root, payload.parentRel, payload.title)
+    if (page) rememberSelfWrite(root, page.relPath)
+    return page
+  })
+  // Daily notes are loose `Daily/YYYY-MM-DD.md` files rather than folder pages:
+  // a day is a leaf, and a year of folders would drown the tree. Kept here
+  // because it is the one place allowed to create the Daily folder on demand.
+  ipcMain.handle('ws:daily', async (_e, date: unknown) => {
+    const root = getWorkspace()
+    if (!root) return null
+    const clean = typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)
+      ? date
+      : new Date().toISOString().slice(0, 10)
+    const relPath = `Daily/${clean}.md`
+    const abs = join(root, relPath)
+    await fsMkdir(join(root, 'Daily'), { recursive: true })
+    try {
+      const existing = await readPage(abs, relPath)
+      if (existing) return existing
+    } catch {
+      /* not created yet */
+    }
+    await savePage(abs, clean, '', '')
+    rememberSelfWrite(root, relPath)
+    return { relPath, absolutePath: abs, title: clean, icon: '', body: '' }
   })
   ipcMain.handle('ws:convert-loose', async (_e, relPath: string) => {
     const root = getWorkspace()
     if (!root) return relPath
-    return convertLoosePage(root, relPath)
+    const next = await convertLoosePage(root, relPath)
+    if (next && next !== relPath) rememberSelfWrite(root, next)
+    return next
+  })
+  ipcMain.handle('ws:weekly', async (_e, key: unknown) => {
+    const root = getWorkspace()
+    if (!root) return null
+    const clean = typeof key === 'string' && /^\d{4}-W\d{2}$/.test(key) ? key : null
+    if (!clean) return null
+    const relPath = `Weekly/${clean}.md`
+    const abs = join(root, relPath)
+    await fsMkdir(join(root, 'Weekly'), { recursive: true })
+    try {
+      const existing = await readPage(abs, relPath)
+      if (existing) return existing
+    } catch {
+      /* not created yet */
+    }
+    await savePage(abs, clean, '', '')
+    rememberSelfWrite(root, relPath)
+    return { relPath, absolutePath: abs, title: clean, icon: '', body: '' }
+  })
+  // A template is a file you copy, not a file you edit. Markdown templates
+  // become ordinary root pages; .qz templates become root papers with the same
+  // body, so an exam template is never opened in the page editor.
+  ipcMain.handle('ws:use-template', async (_e, payload: { relPath: string; title?: string }) => {
+    const root = getWorkspace()
+    if (!root) return null
+    const srcAbs = join(root, payload.relPath)
+    const raw = await fsReadFile(srcAbs, 'utf-8')
+    const parsed = parsePageFile(raw, payload.relPath.split('/').pop() || 'Template')
+    const title = (payload.title || parsed.title || 'Untitled').trim()
+    if (/\.qz$/i.test(payload.relPath)) {
+      const base = title.replace(/[/\\:*?"<>|]/g, '-').replace(/\.+$/g, '') || 'Untitled paper'
+      let name = base
+      let n = 2
+      while (true) {
+        try {
+          await fsAccess(join(root, `${name}.qz`))
+          name = `${base} ${n++}`
+        } catch {
+          break
+        }
+      }
+      const relPath = `${name}.qz`
+      const abs = join(root, relPath)
+      await fsMkdir(dirname(abs), { recursive: true })
+      await fsp(abs, serializePageFile(title, parsed.icon, parsed.body), 'utf-8')
+      rememberSelfWrite(root, relPath)
+      return { relPath, absolutePath: abs, title, icon: parsed.icon, body: parsed.body }
+    }
+    const page = await createPage(root, null, title)
+    await savePage(page.absolutePath, title, parsed.icon, parsed.body)
+    rememberSelfWrite(root, page.relPath)
+    return { ...page, title, icon: parsed.icon, body: parsed.body }
+  })
+  // Workspace-mode projections (Notes views, graph, tasks, media, Inbox).
+  ipcMain.handle('ws:index', async () => {
+    const root = getWorkspace()
+    return root ? workspaceIndex(root) : []
+  })
+  ipcMain.handle('ws:tasks', async () => {
+    const root = getWorkspace()
+    return root ? workspaceTasks(root) : []
+  })
+  ipcMain.handle('ws:toggle-task', async (_e, payload: { relPath: string; line: number; checked: boolean }) => {
+    const root = getWorkspace()
+    if (!root) return false
+    return toggleTask(root, payload.relPath, payload.line, payload.checked)
+  })
+  ipcMain.handle('ws:graph', async () => {
+    const root = getWorkspace()
+    return root ? workspaceGraph(root) : { nodes: [], edges: [] }
+  })
+  ipcMain.handle('ws:media', async () => {
+    const root = getWorkspace()
+    return root ? workspaceMedia(root) : []
+  })
+  ipcMain.handle('ws:inbox', async () => {
+    const root = getWorkspace()
+    return root ? readInbox(root) : []
+  })
+  ipcMain.handle('ws:inbox-add', async (_e, text: string) => {
+    const root = getWorkspace()
+    return root ? addInboxItem(root, text) : []
+  })
+  ipcMain.handle('ws:inbox-toggle', async (_e, payload: { line: number; checked: boolean }) => {
+    const root = getWorkspace()
+    return root ? toggleInboxItem(root, payload.line, payload.checked) : []
   })
   ipcMain.handle('ws:delete', async (_e, relPath: string) => {
     const root = getWorkspace()
     if (!root) return false
-    await deletePageOrFolder(join(root, relPath))
+    // Deleting a page means deleting its folder, and the file goes to the
+    // macOS Trash — not to a workspace `Bin/` folder and not to oblivion.
+    const abs = join(root, relPath)
+    const target = /[/\\]index\.md$/i.test(abs) ? dirname(abs) : abs
+    try {
+      await shell.trashItem(target)
+    } catch {
+      // No Trash available (some network volumes): fall back to a real delete.
+      await deletePageOrFolder(target)
+    }
     return true
   })
   ipcMain.handle('ws:resolve-link', async (_e, linkText: string, fromDir?: string) => {
@@ -1352,13 +1494,48 @@ function registerAgentHandlers(): void {
   })
 }
 
+/**
+ * Quit is the one path that must leave nothing behind. A plain `app.quit()`
+ * let the recursive fs watcher and an in-flight pi stream outlive the window,
+ * so Activity Monitor kept a Yestion process alive after ⌘Q. Every one of them
+ * is torn down here, then the process exits directly.
+ */
+let quitting = false
 app.on('before-quit', (event) => {
-  if (!currentVault()) return
+  if (quitting) return
+  quitting = true
   event.preventDefault()
-  void closeVaultSession().finally(() => {
-    // Second pass through before-quit: no vault left, so this falls through.
-    app.quit()
-  })
+  void (async () => {
+    try {
+      stopWatching()
+    } catch {
+      /* watcher already closed */
+    }
+    try {
+      if (agent) {
+        await agent.dispose()
+        agent = null
+      }
+    } catch {
+      /* handle already disposed */
+    }
+    try {
+      destroyPrintHost()
+    } catch {
+      /* no print host */
+    }
+    try {
+      if (currentVault()) await closeVaultSession()
+    } catch {
+      /* vault already closed */
+    }
+    // Destroy, rather than close, so no window's close handler can start
+    // another async teardown on the way out.
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.destroy()
+    }
+    app.exit(0)
+  })()
 })
 
 app.whenReady().then(() => {
