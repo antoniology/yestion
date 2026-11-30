@@ -1,6 +1,6 @@
 import { createRichEditor, dismissEditorFloats, localFileUrl, onEditorCountChange, readCounts, type RichEditor, type YestionPageOpts } from './wysiwyg'
 import { createEditor, type MarkdownEditor } from './editor'
-import { applyTheme, getTheme, nextTheme, THEMES } from './themes'
+import { applyTheme, getTheme, nextTheme, resolveTheme, THEMES } from './themes'
 import { fillFontSelect, fontById, printableStack } from './fonts'
 import { setupOnboarding } from './onboarding'
 import { setupSidebar } from './sidebar'
@@ -15,6 +15,21 @@ import { createNewTabPane, type NewTabItem } from './newtab'
 import { createQuizPane } from './quiz-pane'
 import { parseQz } from './qz'
 import { countText, formatCount, type CountMode } from './word-count'
+import {
+  collectDailyNotes,
+  dailyTitle,
+  formatDailyDate,
+  relativeDay,
+  setupCalendar,
+  shiftDateKey,
+  todayKey,
+  weekKeyForDate,
+  weeklyTitle,
+  type CalendarHandle,
+  type DailyNote
+} from './calendar'
+import { renderWorkspaceMode, type WorkspaceModeId, type WorkspaceViewId } from './workspace-modes'
+import { displayCombo, keybinds } from './keybinds'
 
 // Fonts live in ./fonts.ts (shared with the settings modal).
 
@@ -68,10 +83,38 @@ const imagePaneEl = document.getElementById('image-pane') as HTMLElement
 const imageViewEl = document.getElementById('image-view') as HTMLImageElement
 const imageStageEl = document.getElementById('image-stage') as HTMLElement
 const wordCountEl = document.getElementById('word-count') as HTMLElement
+const statWordsEl = document.getElementById('stat-words') as HTMLElement
+const statCharsEl = document.getElementById('stat-chars') as HTMLElement
+const statLinesEl = document.getElementById('stat-lines') as HTMLElement
+const statReadEl = document.getElementById('stat-read') as HTMLElement
+const pageStatusEl = document.getElementById('page-status') as HTMLElement
+const modePaneEl = document.getElementById('mode-pane') as HTMLElement
+const modeBodyEl = document.getElementById('mode-body') as HTMLElement
 
 // ---- state ----
 let currentPage: { relPath: string; absolutePath: string; title: string; icon: string; body: string; dirRel: string } | null = null
 let sourceMode = false
+/** Absolute workspace root, kept for optimistic daily/weekly opens. */
+let workspaceRootCache: string | null = null
+
+const DAILY_REL = /(?:^|\/)Daily\/(\d{4}-\d{2}-\d{2})\.md$/i
+const WEEKLY_REL = /(?:^|\/)Weekly\/(\d{4}-W\d{2})\.md$/i
+
+function dailyKeyOf(relPath: string): string | null {
+  return DAILY_REL.exec(relPath)?.[1] ?? null
+}
+function weeklyKeyOf(relPath: string): string | null {
+  return WEEKLY_REL.exec(relPath)?.[1] ?? null
+}
+
+/** What the header says for a file: dated notes get human titles. */
+function displayTitleFor(relPath: string, fallback: string): string {
+  const daily = dailyKeyOf(relPath)
+  if (daily) return dailyTitle(daily)
+  const weekly = weeklyKeyOf(relPath)
+  if (weekly) return weeklyTitle(weekly)
+  return fallback
+}
 
 // ---- word count ----
 // The mode is a display preference, not a property of the page: a student who
@@ -87,7 +130,21 @@ function paintWordCount(text: string, selected: string): void {
   const total = countText(text, countMode)
   // A collapsed caret is not a selection: it reports the page's own count.
   const sel = selected === '' ? null : countText(selected, countMode)
+  // Keep the old footer string in the DOM (hidden) — it is the a11y-friendly
+  // sentence, while the floating pill shows the four numbers at a glance.
   wordCountEl.textContent = total === 0 && sel === null ? '' : formatCount(total, sel, countMode)
+
+  const chars = [...text.replace(/\r/g, '').replace(/\n/g, '')].length
+  const lines = text === '' ? 0 : text.split('\n').length
+  const readable = countMode === 'asian' ? Math.round(chars / 400) : Math.round(total / 200)
+  const readMinutes = total === 0 ? 0 : Math.max(1, readable)
+  const nf = (n: number): string => n.toLocaleString('en-US')
+  statWordsEl.textContent = nf(sel ?? total)
+  statCharsEl.textContent = nf(chars)
+  statLinesEl.textContent = nf(lines)
+  statReadEl.textContent = total === 0 ? '0 min' : `${readMinutes} min`
+  pageStatusEl.title = sel === null ? '' : `${sel.toLocaleString('en-US')} selected of ${total.toLocaleString('en-US')}`
+  pageStatusEl.hidden = total === 0 && sel === null
 }
 
 function setCountMode(mode: CountMode): void {
@@ -432,6 +489,16 @@ window.api.onPageMoved((moves) => {
       scrollMemory.delete(move.from)
       scrollMemory.set(move.to, remembered)
     }
+    const rememberedState = editorStateMemory.get(move.from)
+    if (rememberedState) {
+      editorStateMemory.delete(move.from)
+      editorStateMemory.set(move.to, rememberedState)
+    }
+    const rememberedSelection = selectionMemory.get(move.from)
+    if (rememberedSelection) {
+      selectionMemory.delete(move.from)
+      selectionMemory.set(move.to, rememberedSelection)
+    }
     if (splitRel === move.from) splitRel = move.to
   }
   renderTabs()
@@ -503,6 +570,7 @@ window.api.onWsExternalChange((rel) => {
     currentPage = { ...fresh, dirRel: dirOf(fresh.relPath) }
     paintPageIcon(fresh.icon)
     pageTitleEl.value = fresh.title
+    editorStateMemory.delete(currentPage.relPath)
     loadIntoEditors(fresh.body)
     setSaveStatus('')
   })()
@@ -521,7 +589,7 @@ const richEditor: RichEditor = createRichEditor(richEditorEl, '', () => {
 const codeEditor: MarkdownEditor = createEditor(
   codeMount,
   '',
-  getTheme('light').kind,
+  resolveTheme('light').kind,
   () => {
     if (programmatic) return
     docSource = 'code'
@@ -557,8 +625,9 @@ async function openPageByRel(relPath: string, opts: { tab?: boolean } = {}): Pro
   const seq = ++loadSeq
   const page = await fetchPageEntry(relPath)
   if (!page || seq !== loadSeq) return
-  recordNav({ rel: page.relPath, kind: 'page', title: page.title })
-  currentPage = { ...page, dirRel: dirOf(relPath) }
+  const shownTitle = displayTitleFor(page.relPath, page.title)
+  recordNav({ rel: page.relPath, kind: 'page', title: shownTitle })
+  currentPage = { ...page, title: shownTitle, dirRel: dirOf(relPath) }
   // A freshly loaded page has no unwritten edits.
   editRev.delete(page.relPath)
   savedRev.delete(page.relPath)
@@ -572,11 +641,10 @@ async function openPageByRel(relPath: string, opts: { tab?: boolean } = {}): Pro
   emptyStateEl.hidden = true
   pageLoaderEl.hidden = true
   paintPageIcon(page.icon)
-  pageTitleEl.value = page.title
+  pageTitleEl.value = shownTitle
   markActiveInTree(page.relPath)
-  if (opts.tab !== false) upsertActiveTab({ relPath: page.relPath, kind: 'page', title: page.title, icon: page.icon })
-  ;(document.getElementById('crumb-bar') as HTMLElement).hidden = false
-  // Whatever was floating belonged to the page we just left.
+  updatePinButton()
+  if (opts.tab !== false) upsertActiveTab({ relPath: page.relPath, kind: 'page', title: shownTitle, icon: page.icon })
   dismissFloats()
   schedulePrintPreview(200)
   lastPersistedBody.set(page.relPath, page.body)
@@ -588,7 +656,31 @@ async function openPageByRel(relPath: string, opts: { tab?: boolean } = {}): Pro
   codeMount.hidden = true
   editorMount.hidden = false
   ;(document.querySelector('.page-scroll') as HTMLElement).classList.remove('split-view')
-  loadIntoEditors(page.body)
+  const rememberedState = editorStateMemory.get(page.relPath)
+  if (rememberedState && viewMode === 'rich') {
+    programmatic = true
+    try {
+      richEditor.setState(rememberedState.state)
+    } catch {
+      loadIntoEditors(rememberedState.markdown || page.body)
+    } finally {
+      programmatic = false
+    }
+    loadedMarkdown = rememberedState.markdown || page.body
+    lastSyncedMd = loadedMarkdown
+    docSource = loadedMarkdown === page.body ? 'loaded' : 'rich'
+    refreshWordCount(true)
+  } else {
+    loadIntoEditors(page.body)
+    const rememberedSelection = selectionMemory.get(page.relPath)
+    if (rememberedSelection && viewMode === 'rich') {
+      try {
+        richEditor.setSelection(rememberedSelection)
+      } catch {
+        /* document shorter than the remembered caret */
+      }
+    }
+  }
   window.scrollTo(0, 0)
 }
 
@@ -602,7 +694,7 @@ interface TabInfo {
   /** 'new' is a blank tab: it holds no file, only the landing page. Its
    *  relPath is a synthetic key (`__newtab__:…`) so the strip can still key
    *  tabs by path. */
-  kind: 'page' | 'pdf' | 'image' | 'file' | 'binary' | 'quiz' | 'new'
+  kind: 'page' | 'pdf' | 'image' | 'file' | 'binary' | 'quiz' | 'new' | 'view' | 'graph'
   title: string
   icon?: string
   /** Remembered scroll position of this tab's content. */
@@ -694,12 +786,20 @@ const tabBarEl = document.getElementById('tab-bar') as HTMLElement
 
 /** The tab strip's icon: the page's own emoji if the user set one, else line art. */
 function tabIconName(tab: TabInfo): IconName {
-  if (tab.kind === 'new') return 'sparkle'
+  if (tab.kind === 'new') return 'home'
+  if (tab.kind === 'graph') return 'network'
+  if (tab.kind === 'view') {
+    if (tab.relPath.endsWith(':inbox')) return 'tray'
+    if (tab.relPath.endsWith(':tasks')) return 'check'
+    if (tab.relPath.endsWith(':media')) return 'image'
+    return 'table'
+  }
   if (tab.kind === 'pdf') return 'doc'
   if (tab.kind === 'image') return 'image'
   if (tab.kind === 'file') return fileIconName(tab.relPath)
   if (tab.kind === 'binary') return 'doc'
   if (tab.kind === 'quiz') return 'quiz'
+  if (/^Daily\//.test(tab.relPath) || /^Weekly\//.test(tab.relPath)) return 'calendar'
   return 'doc'
 }
 
@@ -763,6 +863,9 @@ function makeTabEl(): HTMLElement {
     const i = tabIndexForEl(el)
     if (i < 0) return
     const tab = tabs[i]
+    // Workspace-view tabs have no file behind them; a file menu would offer
+    // reveal/delete on a synthetic path.
+    if (tab.kind === 'view' || tab.kind === 'graph') return
     void window.api.showItemMenu({ relPath: tab.relPath, kind: tab.kind, name: tab.title, isTab: true })
   })
   el.addEventListener('dragstart', (e) => {
@@ -867,6 +970,10 @@ function captureActiveScroll(): number | undefined {
     return el?.scrollTop ?? 0
   }
   if (!newTabPane.el.hidden) return newTabPane.scrollEl.scrollTop
+  if (!modePaneEl.hidden) {
+    const el = modePaneEl.querySelector('.mode-scroll') as HTMLElement | null
+    return el?.scrollTop ?? 0
+  }
   return undefined
 }
 
@@ -884,6 +991,9 @@ function restoreActiveScroll(top: number | undefined): void {
     if (el) el.scrollTop = top
   } else if (!newTabPane.el.hidden) {
     newTabPane.scrollEl.scrollTop = top
+  } else if (!modePaneEl.hidden) {
+    const el = modePaneEl.querySelector('.mode-scroll') as HTMLElement | null
+    if (el) el.scrollTop = top
   }
 }
 
@@ -908,7 +1018,10 @@ async function activateTab(i: number): Promise<void> {
   if (!tab) return
   // Remember where the tab we are leaving was scrolled to, before activeTab
   // moves on to the incoming one.
-  if (i !== activeTab) captureScrollForShownContent()
+  if (i !== activeTab) {
+    captureScrollForShownContent()
+    captureSelectionForShownContent()
+  }
   activeTab = i
   renderTabs()
   persistTabs()
@@ -918,6 +1031,27 @@ async function activateTab(i: number): Promise<void> {
 // Scroll positions per page/file, so switching tabs — or coming back to a page
 // from the tree — lands where the user left off.
 const scrollMemory = new Map<string, number>()
+/** Caret/selection per page, restored after the document is swapped in place. */
+const selectionMemory = new Map<string, { from: number; to: number }>()
+
+function captureSelectionForShownContent(): void {
+  if (pageViewEl.hidden || !currentPage || viewMode !== 'rich') return
+  try {
+    selectionMemory.set(currentPage.relPath, richEditor.getSelection())
+    editorStateMemory.set(currentPage.relPath, {
+      state: richEditor.getState(),
+      markdown: getActiveBody()
+    })
+  } catch {
+    /* editor not mounted yet */
+  }
+}
+
+/** Whole ProseMirror state per tab: document, caret and undo history. */
+const editorStateMemory = new Map<
+  string,
+  { state: ReturnType<RichEditor['getState']>; markdown: string }
+>()
 
 /** Rel path of whatever the visible pane is showing right now. */
 function shownRelPath(): string | null {
@@ -926,6 +1060,7 @@ function shownRelPath(): string | null {
   if (!imagePaneEl.hidden) return currentImagePath
   if (!textPaneEl.hidden) return currentFile?.relPath ?? null
   if (!newTabPane.el.hidden) return tabs[activeTab]?.relPath ?? null
+  if (!modePaneEl.hidden) return tabs[activeTab]?.relPath ?? null
   return null
 }
 
@@ -954,8 +1089,10 @@ async function loadTabContent(tab: TabInfo): Promise<void> {
   if (tab.kind !== 'new') recordNav({ rel: tab.relPath, kind: tab.kind, title: tab.title })
   // Menus and pickers from the tab we're leaving don't belong over this one.
   dismissFloats()
+  if (tab.kind !== 'view' && tab.kind !== 'graph') paintSidebarMode('notes')
   try {
     if (tab.kind === 'new') showNewTab()
+    else if (tab.kind === 'view' || tab.kind === 'graph') await showModeForTab(tab)
     else if (tab.kind === 'pdf') await openPdf(tab.relPath, { tab: false })
     else if (tab.kind === 'image') await openImage(tab.relPath, { tab: false })
     else if (tab.kind === 'file' || tab.kind === 'binary') await openTextFile(tab.relPath, { tab: false })
@@ -970,10 +1107,20 @@ async function loadTabContent(tab: TabInfo): Promise<void> {
   restoreActiveScroll(scrollForTab(tab))
 }
 
+/** Tabs closed this session, newest last, so ⌘⇧T can bring one back. */
+const closedTabs: { tab: TabInfo; index: number }[] = []
+
 function closeTab(i: number): void {
   if (i < 0 || i >= tabs.length) return
-  if (i !== activeTab) captureScrollForShownContent()
-  tabs.splice(i, 1)
+  if (i !== activeTab) {
+    captureScrollForShownContent()
+    captureSelectionForShownContent()
+  }
+  const [removed] = tabs.splice(i, 1)
+  if (removed) {
+    closedTabs.push({ tab: { ...removed }, index: i })
+    if (closedTabs.length > 40) closedTabs.shift()
+  }
   if (tabs.length === 0) {
     activeTab = 0
     renderTabs()
@@ -988,6 +1135,25 @@ function closeTab(i: number): void {
   void activateTab(activeTab)
 }
 
+/** ⌘⇧T: restore the most recently closed tab at the slot it left. */
+async function reopenClosedTab(): Promise<void> {
+  const last = closedTabs.pop()
+  if (!last) {
+    notify('No recently closed tab')
+    return
+  }
+  const tab = last.tab
+  // A blank tab's synthetic key would collide with its earlier self.
+  if (tab.kind === 'new') tab.relPath = blankTabRel()
+  captureScrollForShownContent()
+  const at = Math.max(0, Math.min(last.index, tabs.length))
+  tabs.splice(at, 0, tab)
+  activeTab = at
+  renderTabs()
+  persistTabs()
+  await loadTabContent(tab)
+}
+
 /** Closing the last tab. In a workspace with pages that means a blank tab —
  *  the "No pages yet" screen is a first-run explanation of what a workspace
  *  is, and it is the wrong thing to say to someone who just closed a page. */
@@ -995,7 +1161,10 @@ async function showNothingOpen(): Promise<void> {
   try {
     const pages = await window.api.wsAllPages()
     if (pages.length > 0) {
-      await newTab()
+      // No tab is open, so Home is not a tab: it is the whole window. The next
+      // click on a recent item or a quick action opens a real tab.
+      showNewTab()
+      paintSidebarMode('notes')
       return
     }
   } catch {
@@ -1009,6 +1178,7 @@ function showNoTabs(): void {
   currentFile = null
   currentImagePath = null
   currentPdfPath = null
+  currentQuizRel = null
   pdfHandle?.destroy()
   pdfHandle = null
   showOnlyPane(null)
@@ -1016,6 +1186,7 @@ function showNoTabs(): void {
   pageLoaderEl.hidden = true
   emptyStateEl.hidden = false
   breadcrumbsEl.innerHTML = ''
+  paintSidebarMode('notes')
 }
 
 // Open a page/PDF/file, reusing an existing tab unless asked for a new one.
@@ -1023,6 +1194,13 @@ async function openRel(relIn: string, kind: string, asNewTab = false): Promise<v
   if (kind === 'new') {
     await newTab()
     return
+  }
+  if (kind === 'view' || kind === 'graph') {
+    const mode = relIn.replace(/^__mode__:/, '') as WorkspaceModeId
+    if (mode in MODE_TITLES) {
+      await openModeTab(mode)
+      return
+    }
   }
   const rel = await normalizeRel(relIn)
   // A `.qz` is always a quiz, whatever route got here (a first-page boot, a
@@ -1095,7 +1273,14 @@ async function restoreTabs(remembered?: { tabs: TabInfo[]; activeTab: number }):
     if (t.kind === 'new') {
       if (keptBlank) continue
       keptBlank = true
-      tabs.push({ relPath: blankTabRel(), kind: 'new', title: 'New tab' })
+      tabs.push({ relPath: blankTabRel(), kind: 'new', title: 'Home' })
+      continue
+    }
+    // Workspace-view tabs have no file behind them; their synthetic path is
+    // the destination. Keep at most one of each.
+    if (t.kind === 'view' || t.kind === 'graph') {
+      if (tabs.some((x) => x.relPath === t.relPath)) continue
+      tabs.push(t)
       continue
     }
     try {
@@ -1146,10 +1331,17 @@ const newTabPane = createNewTabPane({
   recent: () => recentItems,
   open: (item) => void openRel(item.relPath, item.kind),
   createPage: () => void createNewPage('__root__'),
+  openDaily: () => void openDaily(todayKey()),
   openFile: () => {
     void (async () => {
       const picked = await window.api.filePick('Open a file')
       if (picked) await openFileRef(picked.path)
+    })()
+  },
+  openWorkspace: () => {
+    void (async () => {
+      const res = await window.api.wsOpenWorkspace()
+      if (res.ok) await initWorkspace()
     })()
   },
   searchWorkspace: () => openSearch()
@@ -1179,6 +1371,7 @@ function showOnlyPane(el: HTMLElement | null): void {
   imagePaneEl.hidden = true
   textPaneEl.hidden = true
   quizPaneEl.hidden = true
+  modePaneEl.hidden = true
   newTabPane.hide()
   if (el) el.hidden = false
 }
@@ -1191,14 +1384,15 @@ function showNewTab(): void {
   currentFile = null
   currentImagePath = null
   currentPdfPath = null
+  currentQuizRel = null
   releasePdfViewer()
   showOnlyPane(null)
   welcomeEl.hidden = true
   emptyStateEl.hidden = true
   pageLoaderEl.hidden = true
-  ;(document.getElementById('crumb-bar') as HTMLElement).hidden = true
   breadcrumbsEl.innerHTML = ''
   markActiveInTree(null)
+  updatePinButton()
   newTabPane.show()
 }
 
@@ -1212,7 +1406,7 @@ async function newTab(): Promise<void> {
     return
   }
   captureScrollForShownContent()
-  const tab: TabInfo = { relPath: blankTabRel(), kind: 'new', title: 'New tab' }
+  const tab: TabInfo = { relPath: blankTabRel(), kind: 'new', title: 'Home' }
   tabs.push(tab)
   activeTab = tabs.length - 1
   renderTabs()
@@ -1284,14 +1478,14 @@ async function openTextFile(pathOrRel: string, opts: { tab?: boolean } = {}): Pr
   textNameEl.title = res.absolutePath
   textIconEl.replaceChildren(iconEl(fileIconName(pathOrRel), 15))
   if (!textEditor) {
-    textEditor = createEditor(textMountEl, '', getTheme(themeId).kind, () => {
+    textEditor = createEditor(textMountEl, '', resolveTheme(themeId).kind, () => {
       fileDirty = true
       setFileStatus('Unsaved…', 'pending')
       if (fileSaveTimer !== null) window.clearTimeout(fileSaveTimer)
       fileSaveTimer = window.setTimeout(() => void flushTextFile(), 1200)
     })
   } else {
-    textEditor.setTheme(getTheme(themeId).kind)
+    textEditor.setTheme(resolveTheme(themeId).kind)
   }
   textEditor.setContent(res.content)
   fileDirty = false
@@ -1350,7 +1544,6 @@ async function openQuiz(relPath: string, opts: { tab?: boolean } = {}): Promise<
   crumb.className = 'crumb'
   crumb.append(iconEl('quiz', 14), document.createTextNode(page.title))
   breadcrumbsEl.appendChild(crumb)
-  ;(document.getElementById('crumb-bar') as HTMLElement).hidden = false
   currentQuizRel = page.relPath
   quizPane.render({
     relPath: page.relPath,
@@ -1727,6 +1920,7 @@ async function refreshTree(): Promise<void> {
   lastRoot = tree
   setupSidebar(tree, {
     currentRel: currentPage?.relPath ?? null,
+    notesOnly: true,
     onOpen: (rel, kind, newTab) => {
       // With the second pane active, navigation lands there (that is the page
       // the user is working on).
@@ -1740,22 +1934,523 @@ async function refreshTree(): Promise<void> {
       else void openRel(rel, kind, newTab === true)
     }
   })
+  refreshDailySurfaces()
+  if (sidebarMode === 'templates') void renderTemplates()
+  if (sidebarMode === 'views') renderViewsList()
 }
 
+// ---- daily notes & the sidebar mini-calendar ----
+let calendarHandle: CalendarHandle | null = null
+let dailyNotes: DailyNote[] = []
+
+/** Repaint the calendar and the pinned list from the current workspace. */
+function refreshDailySurfaces(): void {
+  dailyNotes = collectDailyNotes(lastRoot)
+  refreshPinned()
+  if (!calendarHandle) {
+    const mount = document.getElementById('mini-calendar')
+    if (mount) {
+      calendarHandle = setupCalendar(mount, {
+        onPick: (date) => void openDaily(date),
+        onToday: () => void openDaily(todayKey()),
+        onWeek: (key) => void openWeekly(key),
+        noteDates: () => new Set(dailyNotes.map((n) => n.date))
+      })
+    }
+  } else {
+    calendarHandle.refresh()
+  }
+}
+
+/** Open `Daily/YYYY-MM-DD.md`, creating it if it does not exist yet.
+ *
+ * The tab is shown first — from cache or an empty sheet — and the file write
+ * plus the tree scan happen behind it. The old order (create → rescan the whole
+ * workspace → open) was the flash on every calendar click.
+ */
+async function openDaily(date: string): Promise<void> {
+  if (!workspaceRootCache) return
+  const rel = `Daily/${date}.md`
+  const existing = tabIndexFor(rel)
+  if (existing >= 0) {
+    await activateTab(existing)
+    return
+  }
+  const known = dailyNotes.some((n) => n.relPath === rel) || pageCache.has(rel)
+  if (!known && workspaceRootCache) {
+    // A placeholder keeps openRel synchronous-feeling; the real bytes replace it
+    // as soon as the main process has written the file.
+    cachePage({
+      relPath: rel,
+      absolutePath: `${workspaceRootCache}/${rel}`,
+      title: dailyTitle(date),
+      icon: '',
+      body: ''
+    })
+  }
+  void (async () => {
+    const created = await window.api.wsDaily(date)
+    if (!created) return
+    created.title = dailyTitle(date)
+    cachePage(created)
+    if (currentPage?.relPath === rel && !isPending(rel)) {
+      currentPage = { ...created, dirRel: dirOf(rel) }
+      pageTitleEl.value = created.title
+      refreshActiveTabLabel(created.title, created.icon)
+      if (created.body) loadIntoEditors(created.body)
+    }
+    // Kept off the click's critical path: the calendar only needs the tab.
+    void refreshTree()
+  })()
+  await openRel(rel, 'page')
+  refreshActiveTabLabel(dailyTitle(date), '')
+  renderBreadcrumbs()
+}
+
+async function openWeekly(key: string): Promise<void> {
+  if (!workspaceRootCache) return
+  const rel = `Weekly/${key}.md`
+  const existing = tabIndexFor(rel)
+  if (existing >= 0) {
+    await activateTab(existing)
+    return
+  }
+  const known = pageCache.has(rel)
+  if (!known && workspaceRootCache) {
+    cachePage({
+      relPath: rel,
+      absolutePath: `${workspaceRootCache}/${rel}`,
+      title: weeklyTitle(key),
+      icon: '',
+      body: ''
+    })
+  }
+  void (async () => {
+    const created = await window.api.wsWeekly(key)
+    if (!created) return
+    created.title = weeklyTitle(key)
+    cachePage(created)
+    if (currentPage?.relPath === rel && !isPending(rel)) {
+      currentPage = { ...created, dirRel: dirOf(rel) }
+      pageTitleEl.value = created.title
+      refreshActiveTabLabel(created.title, created.icon)
+      if (created.body) loadIntoEditors(created.body)
+    }
+    void refreshTree()
+  })()
+  await openRel(rel, 'page')
+  refreshActiveTabLabel(weeklyTitle(key), '')
+  renderBreadcrumbs()
+}
+
+// ---- workspace modes (Notes / Templates / Views / Graph / Inbox / Tasks / Media) ----
+type SidebarMode = 'notes' | 'templates' | 'views' | 'graph' | 'inbox' | 'tasks' | 'media'
+let sidebarMode: SidebarMode = 'notes'
+let activeViewId: WorkspaceViewId = 'all'
+
+const MODE_TITLES: Record<WorkspaceModeId, string> = {
+  recent: 'Recently written',
+  pending: 'Pending tasks',
+  exams: 'Exam papers',
+  all: 'All notes',
+  graph: 'Graph',
+  inbox: 'Inbox',
+  tasks: 'Tasks',
+  media: 'Files & media'
+}
+
+const VIEW_DEFS: { id: WorkspaceViewId; title: string; sub: string; icon: IconName }[] = [
+  { id: 'recent', title: 'Recently written', sub: 'Newest changes first', icon: 'clock' },
+  { id: 'pending', title: 'Pending tasks', sub: 'Unchecked boxes by note', icon: 'check' },
+  { id: 'exams', title: 'Exam papers', sub: 'Every .qz paper', icon: 'quiz' },
+  { id: 'all', title: 'All notes', sub: 'The whole workspace', icon: 'table' }
+]
+
+function modeRel(mode: WorkspaceModeId): string {
+  return `__mode__:${mode}`
+}
+
+function tabMode(tab: TabInfo): WorkspaceModeId | null {
+  if (tab.kind === 'graph') return 'graph'
+  if (tab.kind !== 'view') return null
+  const raw = tab.relPath.replace(/^__mode__:/, '')
+  if (raw in MODE_TITLES) return raw as WorkspaceModeId
+  return null
+}
+
+function sidebarModeForMode(mode: WorkspaceModeId): SidebarMode {
+  if (mode === 'recent' || mode === 'pending' || mode === 'exams' || mode === 'all') return 'views'
+  return mode
+}
+
+function paintSidebarMode(mode: SidebarMode): void {
+  sidebarMode = mode
+  for (const btn of Array.from(document.querySelectorAll<HTMLElement>('.viewstrip-btn'))) {
+    btn.classList.toggle('is-active', btn.dataset.mode === mode)
+  }
+  const notes = document.getElementById('notes-view')
+  const templates = document.getElementById('templates-view')
+  const views = document.getElementById('views-view')
+  const side = document.getElementById('mode-side-panel')
+  if (notes) notes.hidden = mode !== 'notes'
+  if (templates) templates.hidden = mode !== 'templates'
+  if (views) views.hidden = mode !== 'views'
+  if (side) side.hidden = !['graph', 'inbox', 'tasks', 'media'].includes(mode)
+  if (mode === 'templates') void renderTemplates()
+  if (mode === 'views') renderViewsList()
+  if (['graph', 'inbox', 'tasks', 'media'].includes(mode)) updateModeSidePanel(mode, '')
+}
+
+async function activateSidebarMode(mode: SidebarMode): Promise<void> {
+  if (mode === 'notes') {
+    paintSidebarMode('notes')
+    const tab = tabs[activeTab]
+    if (tab && (tab.kind === 'view' || tab.kind === 'graph')) {
+      const previous = [...tabs].reverse().find((t) => t.kind !== 'view' && t.kind !== 'graph')
+      if (previous) await activateTab(tabs.indexOf(previous))
+      else await newTab()
+    }
+    return
+  }
+  paintSidebarMode(mode)
+  if (mode === 'templates') {
+    // Templates are a way to start a note, not a canvas of their own: return
+    // the main pane to the note you were reading (or Home) while the sidebar
+    // shows the gallery.
+    const tab = tabs[activeTab]
+    if (tab && (tab.kind === 'view' || tab.kind === 'graph')) {
+      const previous = [...tabs].reverse().find((t) => t.kind !== 'view' && t.kind !== 'graph')
+      if (previous) await activateTab(tabs.indexOf(previous))
+      else if (tabs.length === 0) showNewTab()
+      else {
+        tabs = tabs.filter((t) => t.kind !== 'view' && t.kind !== 'graph')
+        activeTab = 0
+        renderTabs()
+        persistTabs()
+        showNewTab()
+      }
+      paintSidebarMode('templates')
+    }
+    return
+  }
+  if (mode === 'views') {
+    await openModeTab(activeViewId)
+    return
+  }
+  await openModeTab(mode as WorkspaceModeId)
+}
+
+async function openModeTab(mode: WorkspaceModeId): Promise<void> {
+  const rel = modeRel(mode)
+  const existing = tabIndexFor(rel)
+  if (existing >= 0 && existing !== activeTab) {
+    captureScrollForShownContent()
+    activeTab = existing
+    renderTabs()
+    persistTabs()
+    await loadTabContent(tabs[existing])
+    return
+  }
+  if (existing >= 0) {
+    // Pressing the active mode again refreshes the projection.
+    await loadTabContent(tabs[existing])
+    return
+  }
+  captureScrollForShownContent()
+  const kind: TabInfo['kind'] = mode === 'graph' ? 'graph' : 'view'
+  const tab: TabInfo = { relPath: rel, kind, title: MODE_TITLES[mode] }
+  tabs.push(tab)
+  activeTab = tabs.length - 1
+  renderTabs()
+  persistTabs()
+  await loadTabContent(tab)
+}
+
+/** Paint one of the whole-canvas workspace projections in the active tab. */
+async function showModeForTab(tab: TabInfo): Promise<void> {
+  const mode = tabMode(tab)
+  if (!mode) return
+  flushSave()
+  currentPage = null
+  currentFile = null
+  currentImagePath = null
+  currentPdfPath = null
+  currentQuizRel = null
+  releasePdfViewer()
+  showOnlyPane(modePaneEl)
+  welcomeEl.hidden = true
+  emptyStateEl.hidden = true
+  pageLoaderEl.hidden = true
+  breadcrumbsEl.innerHTML = ''
+  markActiveInTree(null)
+  updatePinButton()
+  if (mode === 'recent' || mode === 'pending' || mode === 'exams' || mode === 'all') activeViewId = mode
+  paintSidebarMode(sidebarModeForMode(mode))
+  const count = await renderWorkspaceMode(modeBodyEl, mode, {
+    open: (rel, kind) => void openRel(rel, kind),
+    notify: (text) => notify(text),
+    afterChange: () => void refreshTree(),
+    openInboxNote: () => void openRel('Inbox.md', 'page'),
+    summary: (n) => updateModeSidePanel(sidebarModeForMode(mode), String(n))
+  })
+  updateModeSidePanel(sidebarModeForMode(mode), count)
+}
+
+function updateModeSidePanel(mode: SidebarMode, count: string): void {
+  const title = document.getElementById('mode-side-title')
+  const sub = document.getElementById('mode-side-sub')
+  const body = document.getElementById('mode-side-body')
+  if (!title || !sub || !body) return
+  const n = Number(count) || 0
+  title.textContent =
+    mode === 'graph' ? 'Graph' : mode === 'inbox' ? 'Inbox' : mode === 'tasks' ? 'Tasks' : 'Files & media'
+  sub.textContent =
+    mode === 'graph'
+      ? `${n} note${n === 1 ? '' : 's'} mapped. Drag a node to rearrange; click to open.`
+      : mode === 'inbox'
+        ? `${n} active capture${n === 1 ? '' : 's'} waiting for triage.`
+        : mode === 'tasks'
+          ? `${n} task${n === 1 ? '' : 's'} in this filter.`
+          : `${n} item${n === 1 ? '' : 's'} in this filter.`
+  body.replaceChildren()
+  if (mode === 'inbox') {
+    const open = document.createElement('button')
+    open.type = 'button'
+    open.className = 'mode-side-action'
+    open.textContent = 'Open Inbox.md'
+    open.addEventListener('click', () => void openRel('Inbox.md', 'page'))
+    body.appendChild(open)
+  }
+  if (mode === 'graph') {
+    const all = document.createElement('button')
+    all.type = 'button'
+    all.className = 'mode-side-action'
+    all.textContent = 'All notes'
+    all.addEventListener('click', () => void openModeTab('all'))
+    body.appendChild(all)
+  }
+}
+
+function renderViewsList(): void {
+  const host = document.getElementById('views-list')
+  if (!host) return
+  host.replaceChildren()
+  const activeMode = tabMode(tabs[activeTab] ?? ({} as TabInfo))
+  for (const def of VIEW_DEFS) {
+    const row = document.createElement('button')
+    row.type = 'button'
+    row.className = 'views-row' + (activeMode === def.id ? ' is-active' : '')
+    const icon = document.createElement('span')
+    icon.className = 'views-row-icon'
+    icon.append(iconEl(def.icon, 14))
+    const text = document.createElement('span')
+    text.className = 'views-row-text'
+    const title = document.createElement('span')
+    title.className = 'views-row-title'
+    title.textContent = def.title
+    const sub = document.createElement('span')
+    sub.className = 'views-row-sub'
+    sub.textContent = def.sub
+    text.append(title, sub)
+    row.append(icon, text)
+    row.addEventListener('click', () => {
+      activeViewId = def.id
+      void openModeTab(def.id)
+    })
+    host.appendChild(row)
+  }
+}
+
+// ---- sidebars: pinned items, templates, mode summaries ----
+
+interface PinnedItem {
+  relPath: string
+  title: string
+  kind: string
+  icon?: string
+}
+
+function pinsKey(): string {
+  return `yestion:pins:${cacheWorkspacePath ?? 'none'}`
+}
+
+function readPins(): PinnedItem[] {
+  try {
+    const raw = localStorage.getItem(pinsKey())
+    const parsed = raw ? (JSON.parse(raw) as PinnedItem[]) : []
+    return Array.isArray(parsed) ? parsed.filter((p) => p && typeof p.relPath === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+function writePins(items: PinnedItem[]): void {
+  try {
+    localStorage.setItem(pinsKey(), JSON.stringify(items))
+  } catch {
+    /* private mode / quota: pins are a convenience, never a save */
+  }
+}
+
+function refreshPinned(): void {
+  const block = document.getElementById('pinned-block')
+  const host = document.getElementById('pinned-list')
+  if (!block || !host) return
+  const pins = readPins()
+  block.hidden = pins.length === 0
+  host.replaceChildren()
+  for (const pin of pins) {
+    const row = document.createElement('button')
+    row.type = 'button'
+    row.className = 'pinned-row'
+    const icon = document.createElement('span')
+    icon.className = 'pinned-icon'
+    applyIcon(icon, pin.icon, pin.kind === 'quiz' ? 'quiz' : 'doc', 13)
+    const label = document.createElement('span')
+    label.className = 'pinned-name'
+    label.textContent = pin.title
+    const unpin = document.createElement('span')
+    unpin.className = 'pinned-unpin'
+    unpin.textContent = '×'
+    unpin.title = 'Unpin'
+    unpin.addEventListener('click', (e) => {
+      e.stopPropagation()
+      writePins(readPins().filter((p) => p.relPath !== pin.relPath))
+      refreshPinned()
+      updatePinButton()
+    })
+    row.append(icon, label, unpin)
+    row.title = pin.relPath
+    row.addEventListener('click', () => void openRel(pin.relPath, pin.kind))
+    host.appendChild(row)
+  }
+}
+
+function updatePinButton(): void {
+  const btn = document.getElementById('pin-note-btn') as HTMLButtonElement | null
+  if (!btn) return
+  const rel = currentPage?.relPath
+  const pinned = !!rel && readPins().some((p) => p.relPath === rel)
+  btn.classList.toggle('active', pinned)
+  btn.title = pinned ? 'Unpin from sidebar' : 'Pin to sidebar'
+  btn.disabled = !rel
+}
+
+function togglePinCurrent(): void {
+  if (!currentPage) return
+  const rel = currentPage.relPath
+  const pins = readPins()
+  const existing = pins.find((p) => p.relPath === rel)
+  if (existing) writePins(pins.filter((p) => p.relPath !== rel))
+  else {
+    writePins([
+      ...pins,
+      { relPath: rel, title: currentPage.title, kind: rel.endsWith('.qz') ? 'quiz' : 'page', icon: currentPage.icon }
+    ])
+  }
+  refreshPinned()
+  updatePinButton()
+}
+
+async function renderTemplates(): Promise<void> {
+  const host = document.getElementById('templates-list')
+  if (!host) return
+  host.replaceChildren()
+  const loading = document.createElement('div')
+  loading.className = 'sidebar-empty'
+  loading.textContent = 'Reading templates…'
+  host.appendChild(loading)
+  let templates: { relPath: string; title: string; icon: string; kind: string }[] = []
+  try {
+    const index = await window.api.wsIndex()
+    templates = index
+      .filter((e) => /^Templates\//i.test(e.relPath))
+      .sort((a, b) => a.title.localeCompare(b.title))
+  } catch {
+    /* empty state below */
+  }
+  host.replaceChildren()
+  if (templates.length === 0) {
+    const empty = document.createElement('div')
+    empty.className = 'sidebar-empty'
+    empty.textContent = 'Put .md or .qz files in a Templates/ folder, or press + to start one.'
+    host.appendChild(empty)
+    return
+  }
+  for (const template of templates) {
+    const row = document.createElement('button')
+    row.type = 'button'
+    row.className = 'template-row'
+    const icon = document.createElement('span')
+    icon.className = 'template-icon'
+    applyIcon(icon, template.icon, template.kind === 'quiz' ? 'quiz' : 'template', 14)
+    const text = document.createElement('span')
+    text.className = 'template-text'
+    const title = document.createElement('span')
+    title.className = 'template-title'
+    title.textContent = template.title
+    const sub = document.createElement('span')
+    sub.className = 'template-sub'
+    sub.textContent = template.kind === 'quiz' ? 'New paper from this exam' : 'New note from this template'
+    text.append(title, sub)
+    row.append(icon, text)
+    row.title = `Create from ${template.relPath}`
+    row.addEventListener('click', () => void useTemplate(template.relPath))
+    host.appendChild(row)
+  }
+}
+
+async function useTemplate(relPath: string): Promise<void> {
+  const page = await window.api.wsUseTemplate({ relPath })
+  if (!page) return
+  await refreshTree()
+  await openRel(page.relPath, page.relPath.toLowerCase().endsWith('.qz') ? 'quiz' : 'page')
+}
+
+async function newTemplate(): Promise<void> {
+  const page = await window.api.wsCreate({ parentRel: 'Templates', title: 'Untitled template' })
+  if (!page) return
+  await refreshTree()
+  await openPageByRel(page.relPath)
+  requestAnimationFrame(() => pageTitleEl.focus())
+}
+
+let toastTimer: number | null = null
+function notify(text: string): void {
+  let toast = document.getElementById('app-toast')
+  if (!toast) {
+    toast = document.createElement('div')
+    toast.id = 'app-toast'
+    toast.className = 'app-toast'
+    document.body.appendChild(toast)
+  }
+  toast.textContent = text
+  toast.classList.add('is-visible')
+  if (toastTimer !== null) window.clearTimeout(toastTimer)
+  toastTimer = window.setTimeout(() => {
+    toast?.classList.remove('is-visible')
+    toastTimer = null
+  }, 1800)
+}
+
+// (openWeekly lives above with openDaily, next to the optimistic-open helpers.)
+
 // ---- theme / fonts ----
-let themeId = 'light'
+let themeId = 'octarineDark'
 function syncThemeSelect(): void {
   const el = document.getElementById('theme-select') as HTMLSelectElement | null
   if (el) el.value = themeId
 }
 
 function setTheme(id: string): void {
-  themeId = id
   const theme = applyTheme(id)
+  // The picker remembers the user's choice (including "system"), while the
+  // editors need the concrete light/dark palette that was resolved.
+  themeId = getTheme(id).id
   codeEditor.setTheme(theme.kind)
   textEditor?.setTheme(theme.kind)
   syncThemeSelect()
-  void window.api.setSettings('theme', id)
+  void window.api.setSettings('theme', themeId)
 }
 function cycleTheme(): void {
   setTheme(nextTheme(themeId).id)
@@ -2078,6 +2773,28 @@ function renderBreadcrumbs(): void {
   }
   breadcrumbsEl.innerHTML = ''
   if (!currentPage || !lastRoot) return
+  const dailyKey = dailyKeyOf(currentPage.relPath)
+  if (dailyKey) {
+    const label = relativeDay(dailyKey) ?? formatDailyDate(dailyKey)
+    const btn = document.createElement('button')
+    btn.className = 'crumb-btn crumb-relative'
+    btn.textContent = label
+    btn.title = 'Open today’s daily note'
+    btn.addEventListener('click', () => void openDaily(todayKey()))
+    breadcrumbsEl.appendChild(btn)
+    return
+  }
+  const weeklyKey = weeklyKeyOf(currentPage.relPath)
+  if (weeklyKey) {
+    const week = weeklyTitle(weeklyKey)
+    const btn = document.createElement('button')
+    btn.className = 'crumb-btn crumb-relative'
+    btn.textContent = week
+    btn.title = 'Open this week’s note'
+    btn.addEventListener('click', () => void openWeekly(weekKeyForDate(todayKey())))
+    breadcrumbsEl.appendChild(btn)
+    return
+  }
   // Chain of directories from root to the current page's folder.
   const dirs: string[] = ['']
   if (currentPage.relPath.endsWith('/index.md')) {
@@ -2093,9 +2810,9 @@ function renderBreadcrumbs(): void {
     btn.className = 'crumb-btn'
     const isCurrentDir = dir === currentPage!.dirRel && currentPage!.relPath.endsWith('/index.md')
     if (node && !(dir === '' && node.kind === 'folder' && !node.title)) {
-      btn.textContent = (node.icon ?? '') + (node.icon ? '  ' : '') + (node.title ?? node.name)
+      btn.textContent = node.title ?? node.name
     } else if (dir === '') {
-      btn.textContent = '  ' + (document.getElementById('workspace-name') as HTMLElement).textContent
+      btn.textContent = ' / ' + (document.getElementById('workspace-name') as HTMLElement).textContent
     }
     if (isCurrentDir && !currentPage!.relPath.endsWith('/index.md')) btn.classList.add('dim')
     btn.addEventListener('click', () => {
@@ -2113,7 +2830,7 @@ function renderBreadcrumbs(): void {
   if (!currentPage.relPath.endsWith('/index.md')) {
     const btn = document.createElement('button')
     btn.className = 'crumb-btn current'
-    btn.textContent = (currentPage.icon ?? '') + (currentPage.icon ? '  ' : '') + currentPage.title
+    btn.textContent = currentPage.title
     btn.addEventListener('click', () => {
       const node = lastRoot ? findNodeByRel(lastRoot, currentPage!.relPath) : null
       if (node) showCrumbPop(btn, node)
@@ -2158,6 +2875,9 @@ window.api.onMenuAction((action) => {
     case 'close-tab':
       closeTab(activeTab)
       break
+    case 'reopen-tab':
+      void reopenClosedTab()
+      break
     case 'next-tab':
       cycleTabs(1)
       break
@@ -2166,6 +2886,7 @@ window.api.onMenuAction((action) => {
       break
     case 'shortcuts':
       openShortcuts()
+      break
       break
     case 'save':
       void persistNow()
@@ -2206,6 +2927,9 @@ window.api.onMenuAction((action) => {
     case 'cycle-theme':
       cycleTheme()
       break
+    case 'settings':
+      document.getElementById('settings-btn')?.click()
+      break
   }
 })
 
@@ -2231,6 +2955,9 @@ async function openExistingWorkspace(): Promise<void> {
 // Ensure the current page can have children: loose x.md becomes x/index.md.
 async function ensureFolderPage(): Promise<string> {
   if (!currentPage) return ''
+  // A dated note is a leaf by design (its filename is the calendar key). A new
+  // page created while reading it belongs at the root, never inside `Daily/`.
+  if (dailyKeyOf(currentPage.relPath) || weeklyKeyOf(currentPage.relPath)) return ''
   if (currentPage.relPath.endsWith('/index.md')) return currentPage.dirRel
   const newRel = await window.api.wsConvertLoose(currentPage.relPath)
   currentPage.relPath = newRel
@@ -2663,6 +3390,35 @@ function closePageViewMenu(): HTMLElement | null {
   menu.hidden = true
   document.getElementById('page-view-btn')?.classList.remove('open')
   return menu
+}
+
+function closePagePillMenus(): HTMLElement[] {
+  const closed: HTMLElement[] = []
+  for (const id of ['page-type-menu', 'page-more-menu']) {
+    const menu = document.getElementById(id)
+    if (menu && !menu.hidden) {
+      menu.hidden = true
+      closed.push(menu)
+    }
+  }
+  document.getElementById('page-type-btn')?.classList.remove('open')
+  document.getElementById('page-more-btn')?.classList.remove('open')
+  closePageViewMenu()
+  return closed
+}
+
+function togglePagePillMenu(id: 'page-type-menu' | 'page-more-menu'): void {
+  const menu = document.getElementById(id)
+  const anchor = document.getElementById(id === 'page-type-menu' ? 'page-type-btn' : 'page-more-btn')
+  if (!menu || !anchor) return
+  const wasHidden = menu.hidden
+  closePagePillMenus()
+  closeExportMenu()
+  if (wasHidden) {
+    anchorFloat(menu, anchor)
+    menu.hidden = false
+    anchor.classList.add('open')
+  }
 }
 
 /** Render the current page through the print pipeline into the right pane. */
@@ -3450,16 +4206,11 @@ function stepFind(delta: number): void {
   scrollToFindMatch()
 }
 
-/** Sit just under the chrome rows (command bar → tabs → breadcrumbs). */
+/** The find bar lives in the breadcrumb card, which sits directly under the
+ *  38px titlebar; its offsetParent is that card, so a small inset is all it
+ *  needs. (The old code measured the removed command bar's viewport offset.) */
 function placeFindBar(): void {
-  const cmd = document.getElementById('top-command') as HTMLElement | null
-  const tabs = document.getElementById('tab-bar') as HTMLElement | null
-  const crumb = document.getElementById('crumb-bar') as HTMLElement | null
-  let top = 8
-  if (cmd && !cmd.hidden) top = cmd.offsetTop + cmd.offsetHeight + 4
-  if (tabs && !tabs.hidden) top = tabs.offsetTop + tabs.offsetHeight + 4
-  if (crumb && !crumb.hidden) top = crumb.offsetTop + crumb.offsetHeight + 6
-  findBarEl.style.top = top + 'px'
+  findBarEl.style.top = '6px'
 }
 
 /** Hand focus back to the document. The find bar and search modal steal focus
@@ -3686,27 +4437,16 @@ searchModalEl.addEventListener('mousedown', (e) => {
   if (e.target === searchModalEl) closeSearch(true)
 })
 
-window.addEventListener('keydown', (e) => {
-  if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'f') return
-  e.preventDefault()
-  if (e.shiftKey) {
-    // ⌘⇧F — search the whole workspace
-    if (!searchModalEl.hidden) closeSearch(true)
-    else openSearch()
-    return
-  }
-  // ⌘F — find in the current page
-  if (findBarEl.hidden) openFind()
-  else closeFind(true)
-})
+// ⌘F / ⌘⇧F are dispatched by the central keybind registry (see keybinds.ts).
 
 // ---------------------------------------------------------------------------
 // Top command bar: theme picker, panel toggles. Plus the sidebar's
 // Open Editors and Outline sections.
 // ---------------------------------------------------------------------------
-const themeSelectEl = document.getElementById('theme-select') as HTMLSelectElement
+const themeSelectEl = document.getElementById('theme-select') as HTMLSelectElement | null
 
 function buildThemeSelect(): void {
+  if (!themeSelectEl) return
   themeSelectEl.innerHTML = ''
   for (const t of THEMES) {
     const opt = document.createElement('option')
@@ -3716,13 +4456,14 @@ function buildThemeSelect(): void {
   }
   syncThemeSelect()
 }
-themeSelectEl.addEventListener('change', () => {
-  setTheme(themeSelectEl.value)
+themeSelectEl?.addEventListener('change', () => {
+  if (themeSelectEl) setTheme(themeSelectEl.value)
 })
 
 function setSidebarOpen(open: boolean, persist = true): void {
   ;(document.getElementById('sidebar') as HTMLElement).hidden = !open
   ;(document.getElementById('sidebar-resizer') as HTMLElement).hidden = !open
+  document.getElementById('toggle-sidebar-btn')?.classList.toggle('active', open)
   if (persist) void window.api.setSettings('sidebarOpen', open)
 }
 
@@ -3736,87 +4477,84 @@ window.addEventListener('keydown', (e) => {
 
 document.getElementById('nav-back')!.addEventListener('click', () => goBack())
 document.getElementById('nav-forward')!.addEventListener('click', () => goForward())
-window.addEventListener('keydown', (e) => {
-  if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return
-  if (e.key === '[') {
-    e.preventDefault()
-    goBack()
-  } else if (e.key === ']') {
-    e.preventDefault()
-    goForward()
-  }
-})
+// ⌘[ / ⌘] are dispatched by the keybind registry, so they can be rebound.
 
 // ---- Keyboard shortcuts cheatsheet (⌘/) ----
 const shortcutsModalEl = document.getElementById('shortcuts-modal') as HTMLElement
 const shortcutsListEl = document.getElementById('shortcuts-list') as HTMLElement
 
-const SHORTCUT_GROUPS: { title: string; rows: { label: string; keys: string[] }[] }[] = [
-  {
-    title: 'Pages & tabs',
-    rows: [
-      { label: 'New page', keys: ['⌘N'] },
-      { label: 'New tab', keys: ['⌘T'] },
-      { label: 'Close tab', keys: ['⌘W'] },
-      { label: 'Next tab', keys: ['⌃Tab', '⌘⇧]'] },
-      { label: 'Previous tab', keys: ['⌃⇧Tab', '⌘⇧['] },
-      { label: 'Jump to tab 1–9', keys: ['⌘1…⌘9'] }
-    ]
-  },
-  {
-    title: 'Navigation',
-    rows: [
-      { label: 'Back', keys: ['⌘['] },
-      { label: 'Forward', keys: ['⌘]'] },
-      { label: 'Find in page', keys: ['⌘F'] },
-      { label: 'Search workspace', keys: ['⌘⇧F'] },
-      { label: 'Open workspace', keys: ['⌘O'] }
-    ]
-  },
-  {
-    title: 'Panes & view',
-    rows: [
-      { label: 'Toggle left menu', keys: ['⌘\\'] },
-      { label: 'AI assistant (open & focus)', keys: ['⌘⇧A'] },
-      { label: 'Source view', keys: ['⌘⇧E'] },
-      { label: 'PDF preview', keys: ['⌘⇧P'] },
-      { label: 'Cycle theme', keys: ['⌘⇧T'] },
-      { label: 'Zoom in / out / reset', keys: ['⌘+', '⌘−', '⌘0'] }
-    ]
-  },
-  {
-    title: 'Writing & files',
-    rows: [
-      { label: 'Indent / outdent a line', keys: ['Tab', '⇧Tab'] },
-      { label: 'Save now', keys: ['⌘S'] },
-      { label: 'Reveal page in Finder', keys: ['⌘⇧R'] },
-      { label: 'Keyboard shortcuts', keys: ['⌘/'] }
-    ]
-  }
-]
+/** Menu-only shortcuts that live outside the editable registry. */
+const FIXED_SHORTCUTS: Record<string, { label: string; keys: string[] }[]> = {
+  'Pages & tabs': [{ label: 'Jump to tab 1–9', keys: ['⌘1…⌘9'] }],
+  'Panes & view': [
+    { label: 'PDF preview', keys: ['⌘⇧P'] },
+    { label: 'Zoom in / out / reset', keys: ['⌘+', '⌘−', '⌘0'] }
+  ],
+  'Writing & files': [
+    { label: 'Indent / outdent a line', keys: ['Tab', '⇧Tab'] },
+    { label: 'Reveal page in Finder', keys: ['⌘⇧R'] },
+    { label: 'Keyboard shortcuts', keys: ['⌘/'] }
+  ]
+}
 
+const SHORTCUT_TITLES: Record<string, string> = {
+  Navigation: 'Navigation',
+  Tabs: 'Pages & tabs',
+  Sidebar: 'Panes & view',
+  Focus: 'Panes & view',
+  'Daily notes': 'Daily notes',
+  Page: 'Writing & files',
+  App: 'App'
+}
+
+/** The cheatsheet is generated from the live registry, so a rebound key and
+ *  the sheet can never disagree. Menu-only shortcuts are appended per group. */
 function buildShortcutsList(): void {
-  if (shortcutsListEl.childElementCount > 0) return
-  for (const group of SHORTCUT_GROUPS) {
-    const title = document.createElement('div')
-    title.className = 'shortcuts-group-title'
-    title.textContent = group.title
-    shortcutsListEl.appendChild(title)
-    for (const row of group.rows) {
-      const el = document.createElement('div')
-      el.className = 'shortcut-row'
-      const label = document.createElement('span')
-      label.textContent = row.label
-      const keys = document.createElement('span')
-      keys.className = 'shortcut-keys'
-      for (const combo of row.keys) {
-        const kbd = document.createElement('kbd')
-        kbd.textContent = combo
-        keys.appendChild(kbd)
-      }
-      el.append(label, keys)
-      shortcutsListEl.appendChild(el)
+  shortcutsListEl.replaceChildren()
+  const order = ['Navigation', 'Pages & tabs', 'Panes & view', 'Daily notes', 'Writing & files', 'App']
+  const groups = new Map<string, { label: string; keys: string[] }[]>()
+  const push = (title: string, row: { label: string; keys: string[] }): void => {
+    const rows = groups.get(title) ?? []
+    rows.push(row)
+    groups.set(title, rows)
+  }
+  for (const bind of keybinds.list()) {
+    push(SHORTCUT_TITLES[bind.group] ?? bind.group, {
+      label: bind.label,
+      keys: [displayCombo(bind.combo)]
+    })
+  }
+  for (const [title, rows] of Object.entries(FIXED_SHORTCUTS)) {
+    for (const row of rows) push(title, row)
+  }
+  for (const title of order) {
+    const rows = groups.get(title)
+    if (rows && rows.length > 0) appendShortcutGroup(title, rows)
+  }
+}
+
+function appendShortcutGroup(
+  title: string,
+  rows: { label: string; keys: string[] }[]
+): void {
+  const head = document.createElement('div')
+  head.className = 'shortcuts-group-title'
+  head.textContent = title
+  shortcutsListEl.appendChild(head)
+  for (const row of rows) {
+    const el = document.createElement('div')
+    el.className = 'shortcut-row'
+    const label = document.createElement('span')
+    label.textContent = row.label
+    const keys = document.createElement('span')
+    keys.className = 'shortcut-keys'
+    for (const combo of row.keys) {
+      const kbd = document.createElement('kbd')
+      kbd.textContent = combo
+      keys.appendChild(kbd)
     }
+    el.append(label, keys)
+    shortcutsListEl.appendChild(el)
   }
 }
 
@@ -3874,10 +4612,65 @@ document.getElementById('toggle-sidebar-btn')!.addEventListener('click', () => {
   setSidebarOpen(sb.hidden as boolean)
 })
 
+// ---- Octarine titlebar, sidebar views, quick search, focus mode ----
+document.getElementById('quick-search-btn')!.addEventListener('click', () => openSearch())
+document.getElementById('titlebar-new-note')!.addEventListener('click', () => void createNewPage(null))
+document.getElementById('mode-notes')!.addEventListener('click', () => void activateSidebarMode('notes'))
+document.getElementById('mode-templates')!.addEventListener('click', () => void activateSidebarMode('templates'))
+document.getElementById('mode-views')!.addEventListener('click', () => void activateSidebarMode('views'))
+document.getElementById('mode-graph')!.addEventListener('click', () => void activateSidebarMode('graph'))
+document.getElementById('mode-inbox')!.addEventListener('click', () => void activateSidebarMode('inbox'))
+document.getElementById('mode-tasks')!.addEventListener('click', () => void activateSidebarMode('tasks'))
+document.getElementById('mode-media')!.addEventListener('click', () => void activateSidebarMode('media'))
+document.getElementById('new-template-btn')?.addEventListener('click', () => void newTemplate())
+document.getElementById('pin-note-btn')?.addEventListener('click', () => togglePinCurrent())
+document.getElementById('crumb-focus-btn')?.addEventListener('click', () => {
+  if (!focusMode) toggleFocusMode()
+})
+
+// ⌘K opens the workspace palette (the registry owns the shortcut).
+
+let focusMode = false
+let focusRestore: { sidebar: boolean; agent: boolean } | null = null
+
+function toggleFocusMode(): void {
+  const sidebar = document.getElementById('sidebar') as HTMLElement
+  const sideResizer = document.getElementById('sidebar-resizer') as HTMLElement
+  const agent = document.getElementById('agent-panel') as HTMLElement
+  const agentResizer = document.getElementById('agent-resizer') as HTMLElement
+  focusMode = !focusMode
+  if (focusMode) {
+    focusRestore = { sidebar: !sidebar.hidden, agent: !agent.hidden }
+    sidebar.hidden = true
+    sideResizer.hidden = true
+    agent.hidden = true
+    agentResizer.hidden = true
+    agentPanel?.dismissFloats()
+  } else if (focusRestore) {
+    sidebar.hidden = !focusRestore.sidebar
+    sideResizer.hidden = !focusRestore.sidebar
+    agent.hidden = !focusRestore.agent
+    agentResizer.hidden = !focusRestore.agent
+    focusRestore = null
+  }
+  document.body.classList.toggle('focus-mode', focusMode)
+  document.getElementById('focus-mode-btn')!.classList.toggle('active', focusMode)
+  document.getElementById('toggle-sidebar-btn')!.classList.toggle('active', !sidebar.hidden)
+}
+document.getElementById('focus-mode-btn')!.addEventListener('click', () => toggleFocusMode())
+window.addEventListener('keydown', (e) => {
+  // ⌘. is the Mac "cancel" gesture and should leave focus mode from anywhere.
+  if ((e.metaKey || e.ctrlKey) && e.key === '.') {
+    e.preventDefault()
+    if (focusMode) toggleFocusMode()
+  }
+})
+
 
 // ---- Open Editors (mirrors the tab strip) ----
 function renderOpenEditors(): void {
-  const host = document.getElementById('open-editors') as HTMLElement
+  const host = document.getElementById('open-editors')
+  if (!host) return
   host.innerHTML = ''
   if (tabs.length === 0) {
     const hint = document.createElement('div')
@@ -3986,6 +4779,7 @@ async function initWorkspace(): Promise<void> {
   const res = await window.api.wsGet()
   if (seq !== bootSeq) return // superseded by a newer boot
   const base = res.workspace
+  workspaceRootCache = base
   if (base !== cacheWorkspacePath) {
     // Remember where this workspace was, so coming back to it restores its own
     // tabs. Without this, a switch restored the other workspace's tab list,
@@ -4002,6 +4796,8 @@ async function initWorkspace(): Promise<void> {
     // workspace and is only adopted back when it belongs to this one.
     recentItems = []
   }
+  paintSidebarMode('notes')
+  refreshPinned()
   if (!base) {
     showOnlyPane(null)
     welcomeEl.hidden = false
@@ -4034,7 +4830,8 @@ async function initWorkspace(): Promise<void> {
   // The switcher's own icon carries the lock; the name doesn't need to repeat
   // it as a sticker.
   workspaceNameEl.textContent = name
-  ;(document.getElementById('sidebar-ws-name') as HTMLElement).textContent = name
+  const sidebarWsName = document.getElementById('sidebar-ws-name')
+  if (sidebarWsName) sidebarWsName.textContent = name
   wsIconEl.innerHTML = iconSvg(isPrivate ? 'lock' : 'folder', 16)
   lockBtn.hidden = !isPrivate
   ;(document.getElementById('workspace-switcher') as HTMLButtonElement).title = display
@@ -4058,14 +4855,19 @@ async function initWorkspace(): Promise<void> {
     lastRoot = tree
     setupSidebar(tree, {
       currentRel: currentPage?.relPath ?? null,
+      notesOnly: true,
       onOpen: (rel, kind, newTab) => {
         void openRel(rel, kind, newTab === true)
       }
     })
+    refreshDailySurfaces()
     const firstRel = findFirstPage(tree)
     const restored = await restoreTabs(tabsByWorkspace.get(base))
     if (!restored && firstRel) {
-      await openRel(firstRel, 'page')
+      // No tabs were open when we last left, so the window opens on Home rather
+      // than silently picking a note for the reader.
+      showNewTab()
+      paintSidebarMode('notes')
     } else if (!restored) {
       showOnlyPane(null)
       emptyStateEl.hidden = false
@@ -4123,8 +4925,12 @@ async function init(): Promise<void> {
     const v = settings[key]
     return v === undefined || v === null ? fallback : (v as T)
   }
-  const savedTheme = res.theme ?? 'light'
+  const savedTheme = res.theme ?? 'octarineDark'
   setTheme(savedTheme)
+  // "Follow macOS System" must follow live, not only at launch.
+  window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener('change', () => {
+    if (themeId === 'system') setTheme('system')
+  })
   applyPreviewFont(res.previewFont ?? 'default')
   applyRenderSize(setting('renderFontSize', 'm'))
   setCountMode(setting<CountMode>('wordCountMode', 'words') === 'asian' ? 'asian' : 'words')
@@ -4204,7 +5010,7 @@ async function init(): Promise<void> {
       await initWorkspace()
     })()
   })
-  document.getElementById('open-in-finder')!.addEventListener('click', () => void window.api.wsOpenInFinder())
+  document.getElementById('open-in-finder')?.addEventListener('click', () => void window.api.wsOpenInFinder())
   const openExternal = (): void => {
     void (async () => {
       if (!currentFile && currentPdfPath) {
@@ -4296,7 +5102,16 @@ async function init(): Promise<void> {
     void createNewPage('__root__')
   })
   document.getElementById('settings-btn')!.addEventListener('click', () => void settingsApi.show())
-  document.getElementById('new-page-btn')!.addEventListener('click', () => void createNewPage(null))
+  document.getElementById('page-type-btn')?.addEventListener('click', (e) => {
+    e.stopPropagation()
+    togglePagePillMenu('page-type-menu')
+  })
+  document.getElementById('page-more-btn')?.addEventListener('click', (e) => {
+    e.stopPropagation()
+    togglePagePillMenu('page-more-menu')
+  })
+  registerFloatCloser(() => closePagePillMenus())
+  document.getElementById('new-page-btn')?.addEventListener('click', () => void createNewPage(null))
   document.getElementById('empty-new-page')!.addEventListener('click', () => void createNewPage(null))
   document.getElementById('toggle-agent-btn')!.addEventListener('click', toggleAgentPanel)
   document.getElementById('agent-close')!.addEventListener('click', toggleAgentPanel)
@@ -4345,29 +5160,11 @@ async function init(): Promise<void> {
     void window.api.setSettings('showPageIcon', showPageIcon)
     applyPageDisplay()
   })
-  document.getElementById('action-add-icon')!.addEventListener('click', () => {
-    pageIconEl.click()
-  })
-  document.getElementById('action-copy-path')!.addEventListener('click', () => {
-    if (!currentPage) return
-    const text = (currentPage.absolutePath || currentPage.relPath)
-    void navigator.clipboard.writeText(text).catch(() => {
-      const ta = document.createElement('textarea')
-      ta.value = text
-      document.body.appendChild(ta)
-      ta.select()
-      document.execCommand('copy')
-      ta.remove()
-    })
-    setSaveStatus('Path copied', 'ok')
-    window.setTimeout(() => setSaveStatus(''), 1500)
-  })
-
-  const search = document.getElementById('page-search') as HTMLInputElement
+  const search = document.getElementById('page-search') as HTMLInputElement | null
   // Filtering the tree re-reads the workspace, so debounce so typing a word
   // costs one scan instead of one per keystroke.
   let searchDebounce: number | null = null
-  search.addEventListener('input', () => {
+  search?.addEventListener('input', () => {
     if (searchDebounce !== null) window.clearTimeout(searchDebounce)
     searchDebounce = window.setTimeout(() => {
       searchDebounce = null
@@ -4414,6 +5211,48 @@ async function init(): Promise<void> {
     onFontChange: (id) => applyPreviewFont(id),
     onCountModeChange: (mode) => setCountMode(mode)
   })
+  window.addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key === ',') {
+      e.preventDefault()
+      settingsApi.show()
+    }
+  })
+  // Every navigation/tab/sidebar/focus/daily shortcut goes through one registry
+  // so Settings can record and reset them. Menu accelerators remain as a second
+  // path (they fire without a renderer key event on macOS).
+  keybinds.attach({
+    search: () => openSearch(),
+    find: () => (findBarEl.hidden ? openFind() : closeFind(true)),
+    'find-workspace': () => (searchModalEl.hidden ? openSearch() : closeSearch(true)),
+    'nav-back': goBack,
+    'nav-forward': goForward,
+    'new-tab': () => void newTab(),
+    'close-tab': () => closeTab(activeTab),
+    'reopen-tab': () => void reopenClosedTab(),
+    'next-tab': () => cycleTabs(1),
+    'prev-tab': () => cycleTabs(-1),
+    'next-tab-bracket': () => cycleTabs(1),
+    'prev-tab-bracket': () => cycleTabs(-1),
+    'toggle-sidebar': () => {
+      const sb = document.getElementById('sidebar')
+      setSidebarOpen(sb?.hasAttribute('hidden') ?? false, true)
+    },
+    'focus-mode': () => toggleFocusMode(),
+    'daily-today': () => void openDaily(todayKey()),
+    'daily-yesterday': () => void openDaily(shiftDateKey(todayKey(), -1)),
+    'daily-tomorrow': () => void openDaily(shiftDateKey(todayKey(), 1)),
+    weekly: () => void openWeekly(weekKeyForDate(todayKey())),
+    'new-page': () => void createNewPage(null),
+    save: () => {
+      void persistNow()
+      void flushTextFile()
+    },
+    'toggle-source': () => toggleSource(),
+    'export-pdf': () => void exportPageToPdf(),
+    'toggle-agent': () => toggleAgentPanel(),
+    settings: () => settingsApi.show(),
+    'cycle-theme': () => cycleTheme()
+  })
   restartAgentPanel = () => agentApi.restart()
   // First run: ask for one endpoint + key + model, then wire the agent to it.
   const onboarding = setupOnboarding({
@@ -4424,6 +5263,10 @@ async function init(): Promise<void> {
   })
   await onboarding.maybeShow()
   buildThemeSelect()
+  paintSidebarMode('notes')
+  // The calendar is chrome, not workspace content: draw it even before a folder
+  // is open so the sidebar always has its footing.
+  refreshDailySurfaces()
   const savedSplitRatio = settings['splitRatio'] as number | undefined
   if (typeof savedSplitRatio === 'number' && savedSplitRatio > 0.2 && savedSplitRatio < 0.8) {
     splitRatio = savedSplitRatio
