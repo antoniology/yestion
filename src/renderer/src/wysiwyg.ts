@@ -27,10 +27,15 @@ import { applyIcon, iconEl, iconSvg, type IconName } from './icons'
 // gets its own emoji when it has one and the app's page outline when it
 // doesn't — an iconless page used to render with nothing there at all, which
 // is what made those references look broken next to the rest.
-function refGlyph(_icon: string | null | undefined, fallback: IconName, size = 15): HTMLElement {
+function refGlyph(icon: string | null | undefined, fallback: IconName, size = 15): HTMLElement {
   const g = document.createElement('span')
   g.className = 'chip-glyph'
-  g.appendChild(iconEl(fallback, size))
+  if (icon) {
+    g.classList.add('is-emoji')
+    g.textContent = icon
+  } else {
+    g.appendChild(iconEl(fallback, size))
+  }
   return g
 }
 

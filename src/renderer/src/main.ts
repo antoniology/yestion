@@ -4584,21 +4584,12 @@ window.addEventListener(
   true
 )
 
-// Tab cycling alternates and direct tab jumps. Ctrl+Tab / ⌘/ live in the app
-// menu; these are the second bindings that need renderer-side handling.
+// Direct tab jumps (⌘1–⌘9). Every other navigation/tab shortcut lives in the
+// keybind registry; cycling was duplicated here and the registry's
+// capture-phase handler is the one that should win.
 window.addEventListener('keydown', (e) => {
-  if (!(e.metaKey || e.ctrlKey) || e.altKey) return
-  if (e.metaKey && e.shiftKey && (e.key === ']' || e.key === '}')) {
-    e.preventDefault()
-    cycleTabs(1)
-    return
-  }
-  if (e.metaKey && e.shiftKey && (e.key === '[' || e.key === '{')) {
-    e.preventDefault()
-    cycleTabs(-1)
-    return
-  }
-  if (e.metaKey && !e.shiftKey && /^[1-9]$/.test(e.key)) {
+  if (!e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+  if (/^[1-9]$/.test(e.key)) {
     const i = e.key === '9' ? tabs.length - 1 : Math.min(Number(e.key) - 1, tabs.length - 1)
     if (i >= 0 && i < tabs.length) {
       e.preventDefault()

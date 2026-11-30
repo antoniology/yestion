@@ -1074,16 +1074,7 @@ function registerWorkspaceHandlers(): void {
   ipcMain.handle('ws:delete', async (_e, relPath: string) => {
     const root = getWorkspace()
     if (!root) return false
-    // Deleting a page means deleting its folder, and the file goes to the
-    // macOS Trash — not to a workspace `Bin/` folder and not to oblivion.
-    const abs = join(root, relPath)
-    const target = /[/\\]index\.md$/i.test(abs) ? dirname(abs) : abs
-    try {
-      await shell.trashItem(target)
-    } catch {
-      // No Trash available (some network volumes): fall back to a real delete.
-      await deletePageOrFolder(target)
-    }
+    await deletePageOrFolder(join(root, relPath))
     return true
   })
   ipcMain.handle('ws:resolve-link', async (_e, linkText: string, fromDir?: string) => {
@@ -1494,48 +1485,13 @@ function registerAgentHandlers(): void {
   })
 }
 
-/**
- * Quit is the one path that must leave nothing behind. A plain `app.quit()`
- * let the recursive fs watcher and an in-flight pi stream outlive the window,
- * so Activity Monitor kept a Yestion process alive after ⌘Q. Every one of them
- * is torn down here, then the process exits directly.
- */
-let quitting = false
 app.on('before-quit', (event) => {
-  if (quitting) return
-  quitting = true
+  if (!currentVault()) return
   event.preventDefault()
-  void (async () => {
-    try {
-      stopWatching()
-    } catch {
-      /* watcher already closed */
-    }
-    try {
-      if (agent) {
-        await agent.dispose()
-        agent = null
-      }
-    } catch {
-      /* handle already disposed */
-    }
-    try {
-      destroyPrintHost()
-    } catch {
-      /* no print host */
-    }
-    try {
-      if (currentVault()) await closeVaultSession()
-    } catch {
-      /* vault already closed */
-    }
-    // Destroy, rather than close, so no window's close handler can start
-    // another async teardown on the way out.
-    for (const win of BrowserWindow.getAllWindows()) {
-      if (!win.isDestroyed()) win.destroy()
-    }
-    app.exit(0)
-  })()
+  void closeVaultSession().finally(() => {
+    // Second pass through before-quit: no vault left, so this falls through.
+    app.quit()
+  })
 })
 
 app.whenReady().then(() => {

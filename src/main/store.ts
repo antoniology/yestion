@@ -44,7 +44,7 @@ export interface Settings {
 const DEFAULTS: Settings = {
   workspace: null,
   workspaces: [],
-  theme: 'system',
+  theme: 'light',
   previewFont: 'default',
   agentProvider: 'anthropic',
   agentModel: '',
@@ -52,7 +52,7 @@ const DEFAULTS: Settings = {
   agentThinking: 'max',
   sidebarOpen: true,
   agentOpen: false,
-  sidebarWidth: 240,
+  sidebarWidth: 248,
   agentWidth: 380,
   treeMode: 'links',
   pageMode: 'continuous',

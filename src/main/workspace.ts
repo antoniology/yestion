@@ -585,6 +585,10 @@ async function walkWorkspace(
     const childRel = rel ? `${rel}/${entry.name}` : entry.name
     const abs = join(root, childRel)
     if (entry.isDirectory()) {
+      // Yestion's own `<root>/bin` holds pages whose parent link was removed.
+      // The tree still surfaces them under Bin; the new workspace views
+      // (All notes, Tasks, Graph, Files) should not treat them as live pages.
+      if (!rel && entry.name.toLowerCase() === 'bin') continue
       await walkWorkspace(root, visit, childRel)
       continue
     }
