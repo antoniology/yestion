@@ -213,9 +213,31 @@
                 <button id="export-pdf-btn" class="page-pill-btn" title="Export this page as a PDF">
                   <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.8v11.4"/><path d="M7.5 10.7 12 15.2l4.5-4.5"/><path d="M4.6 19.6h14.8"/></svg>
                 </button>
-                <button id="page-type-btn" class="page-pill-btn" title="Typography">
-                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 19 9.8 5h1.4L16.5 19"/><path d="M6.7 14.4h7"/><path d="M18.2 19v-5.2"/><path d="M15.6 16.4h5.2"/></svg>
+                <button id="page-view-btn" class="page-pill-btn page-pill-text" title="Display: title, icon, font, size, theme and margins">
+                  Display <span class="chev"></span>
                 </button>
+                <div id="page-view-menu" class="page-view-menu" hidden>
+                  <label class="export-check">
+                    <input type="checkbox" id="pv-title" />
+                    <span>Show title</span>
+                  </label>
+                  <label class="export-check">
+                    <input type="checkbox" id="pv-icon" />
+                    <span>Show icon</span>
+                  </label>
+                  <div class="export-row-label">Font</div>
+                  <select id="font-select" class="topbar-select" title="Text font"></select>
+                  <div class="export-row-label">Size</div>
+                  <select id="size-select" class="topbar-select" title="Text size"></select>
+                  <div class="export-row-label">Theme</div>
+                  <select id="theme-select" class="topbar-select" title="Theme"></select>
+                  <div class="export-row-label">Margins</div>
+                  <div class="export-seg">
+                    <button type="button" class="export-seg-btn" data-margin="thin">Thin</button>
+                    <button type="button" class="export-seg-btn" data-margin="medium">Medium</button>
+                    <button type="button" class="export-seg-btn" data-margin="wide">Wide</button>
+                  </div>
+                </div>
                 <button id="page-more-btn" class="page-pill-btn" title="More">
                   <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="6" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18" cy="12" r="1"/></svg>
                 </button>
@@ -238,34 +260,10 @@
                   <button id="export-run" class="btn primary export-run">Export PDF…</button>
                 </div>
 
-                <div id="page-type-menu" class="page-pill-menu" hidden>
-                  <select id="font-select" class="topbar-select" title="Text font"></select>
-                  <select id="size-select" class="topbar-select" title="Text size"></select>
-                </div>
-
                 <div id="page-more-menu" class="page-pill-menu" hidden>
                   <span id="save-status" class="save-status"></span>
                   <button id="page-mode-btn" class="ghost-btn" title="Live PDF preview (⌘⇧P)">Preview</button>
                   <button id="toggle-source-btn" class="ghost-btn" title="Toggle source view (⌘⇧E)">Source</button>
-                  <button id="page-view-btn" class="ghost-btn ghost-btn-menu" title="What to show in the page">
-                    Display <span class="chev"></span>
-                  </button>
-                  <div id="page-view-menu" class="page-view-menu" hidden>
-                    <label class="export-check">
-                      <input type="checkbox" id="pv-title" />
-                      <span>Show title</span>
-                    </label>
-                    <label class="export-check">
-                      <input type="checkbox" id="pv-icon" />
-                      <span>Show icon</span>
-                    </label>
-                    <div class="export-row-label">Margins</div>
-                    <div class="export-seg">
-                      <button type="button" class="export-seg-btn" data-margin="thin">Thin</button>
-                      <button type="button" class="export-seg-btn" data-margin="medium">Medium</button>
-                      <button type="button" class="export-seg-btn" data-margin="wide">Wide</button>
-                    </div>
-                  </div>
                 </div>
                 <button id="page-icon" class="page-icon" title="Set page icon" hidden></button>
               </div>

@@ -5134,12 +5134,20 @@ async function init(): Promise<void> {
   // ---- page display options ----
   const pageViewMenu = document.getElementById('page-view-menu') as HTMLElement
   const pageViewBtn = document.getElementById('page-view-btn') as HTMLButtonElement
-  pageViewBtn.addEventListener('click', () => {
+  pageViewBtn.addEventListener('click', (e) => {
+    e.stopPropagation()
     applyExportMenuState()
     applyPageDisplay()
-    if (pageViewMenu.hidden) anchorFloat(pageViewMenu, pageViewBtn)
-    pageViewMenu.hidden = !pageViewMenu.hidden
-    pageViewBtn.classList.toggle('open', !pageViewMenu.hidden)
+    const wasHidden = pageViewMenu.hidden
+    if (wasHidden) {
+      // Display is a sibling of the other pill menus now: opening it closes
+      // whichever overflow menu was showing underneath it.
+      closePagePillMenus()
+      closeExportMenu()
+      anchorFloat(pageViewMenu, pageViewBtn)
+    }
+    pageViewMenu.hidden = !wasHidden
+    pageViewBtn.classList.toggle('open', wasHidden)
   })
   ;(document.getElementById('pv-title') as HTMLInputElement).addEventListener('change', (e) => {
     showPageTitle = (e.target as HTMLInputElement).checked

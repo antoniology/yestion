@@ -9779,6 +9779,26 @@ body {
 .page-pill-btn.open { background: var(--elevated); color: var(--text); }
 .page-pill-btn.active { color: var(--accent); }
 
+/* The Display menu is the one pill control with a word on it. */
+.page-pill-text {
+  width: auto;
+  padding: 0 9px;
+  gap: 4px;
+  font-size: 12px;
+  font-family: inherit;
+  white-space: nowrap;
+}
+
+#page-view-menu {
+  width: 224px;
+}
+
+#page-view-menu .topbar-select {
+  width: 100%;
+  background: var(--paper);
+  border-color: var(--hairline);
+}
+
 .page-icon { display: none !important; }
 
 .page-pill-menu {
