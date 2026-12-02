@@ -73,6 +73,9 @@ export function setupSettings(opts: SettingsOpts): { show: () => void; close: ()
   const defaultModelSelect = document.getElementById('settings-default-model') as HTMLSelectElement
   const thinkingSelect = document.getElementById('settings-thinking') as HTMLSelectElement
   const statusEl = document.getElementById('settings-status') as HTMLElement
+  const orbEnabledEl = document.getElementById('settings-orb-enabled') as HTMLInputElement | null
+  const orbTimeEl = document.getElementById('settings-orb-time') as HTMLInputElement | null
+  const orbGoalEl = document.getElementById('settings-orb-goal') as HTMLInputElement | null
 
   // Theme options
   for (const group of [
@@ -692,6 +695,14 @@ export function setupSettings(opts: SettingsOpts): { show: () => void; close: ()
         ((await window.api.getSettings('wordCountMode')) as string) === 'asian' ? 'asian' : 'words'
     }
     thinkingSelect.value = ((await window.api.getSettings('agentThinking')) as string) || 'max'
+    try {
+      const orb = await window.api.orbState()
+      if (orbEnabledEl) orbEnabledEl.checked = orb.config.enabled
+      if (orbTimeEl) orbTimeEl.value = orb.config.scheduleTime || '08:30'
+      if (orbGoalEl) orbGoalEl.value = orb.config.goal || ''
+    } catch {
+      /* no workspace open */
+    }
     await loadProviders()
     const models = await window.api.agentModels()
     const providerNames = [...new Set(models.map((m) => m.providerName))]
@@ -699,6 +710,16 @@ export function setupSettings(opts: SettingsOpts): { show: () => void; close: ()
       ? `${models.length} model${models.length === 1 ? '' : 's'} across ${providerNames.length} provider${providerNames.length === 1 ? '' : 's'}.`
       : 'No models yet — add a provider and a model below.'
   }
+
+  orbEnabledEl?.addEventListener('change', () => {
+    void window.api.orbConfig({ enabled: orbEnabledEl.checked })
+  })
+  orbTimeEl?.addEventListener('change', () => {
+    if (orbTimeEl.value) void window.api.orbConfig({ scheduleTime: orbTimeEl.value })
+  })
+  orbGoalEl?.addEventListener('change', () => {
+    void window.api.orbConfig({ goal: orbGoalEl.value.trim() })
+  })
 
   function show(): void {
     backdrop.hidden = false

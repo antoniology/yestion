@@ -146,6 +146,7 @@ const api = {
   wsCreate: (payload: { parentRel: string | null; title: string }): Promise<WorkspacePage | null> => ipcRenderer.invoke('ws:create', payload),
   /** Open (or create) `Daily/YYYY-MM-DD.md` and return it. */
   wsDaily: (date: string): Promise<WorkspacePage | null> => ipcRenderer.invoke('ws:daily', date),
+  wsBriefing: (date: string): Promise<WorkspacePage | null> => ipcRenderer.invoke('ws:briefing', date),
   /** Open (or create) `Weekly/YYYY-Www.md` and return it. */
   wsWeekly: (key: string): Promise<WorkspacePage | null> => ipcRenderer.invoke('ws:weekly', key),
   wsIndex: (): Promise<WorkspaceIndexEntry[]> => ipcRenderer.invoke('ws:index'),
@@ -269,6 +270,20 @@ const api = {
     const listener = (_e: Electron.IpcRendererEvent, relPath: string): void => fn(relPath)
     ipcRenderer.on('ws:external-change', listener)
     return () => ipcRenderer.removeListener('ws:external-change', listener)
+  },
+
+  orbState: (): Promise<unknown> => ipcRenderer.invoke('orb:state'),
+  orbMessages: (): Promise<unknown[]> => ipcRenderer.invoke('orb:messages'),
+  orbRun: (prompt?: string): Promise<unknown> => ipcRenderer.invoke('orb:run', prompt),
+  orbAbort: (): Promise<unknown> => ipcRenderer.invoke('orb:abort'),
+  orbConfig: (patch: Record<string, unknown>): Promise<unknown> => ipcRenderer.invoke('orb:config', patch),
+  orbMemory: (content: string): Promise<unknown> => ipcRenderer.invoke('orb:memory', content),
+  orbApprove: (id: string): Promise<unknown> => ipcRenderer.invoke('orb:approve', id),
+  orbDismiss: (id: string): Promise<unknown> => ipcRenderer.invoke('orb:dismiss', id),
+  onOrbState: (cb: (state: unknown) => void): (() => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, state: unknown): void => cb(state)
+    ipcRenderer.on('orb:state', listener)
+    return () => ipcRenderer.removeListener('orb:state', listener)
   }
 }
 

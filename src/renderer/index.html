@@ -456,6 +456,10 @@
 
       <aside id="agent-panel" class="agent-panel" hidden>
         <header class="agent-top">
+          <div class="agent-mode-tabs" role="tablist" aria-label="Assistant mode">
+            <button id="agent-tab-chat" type="button" class="agent-mode-tab is-active" role="tab">Chat</button>
+            <button id="agent-tab-orb" type="button" class="agent-mode-tab" role="tab">Orb <span id="orb-tab-dot" class="orb-tab-dot" hidden></span></button>
+          </div>
           <span id="agent-stats" class="agent-stats" title="Context usage">Ctx: —</span>
           <span class="agent-top-actions">
             <span id="agent-model" class="agent-model" hidden></span>
@@ -474,6 +478,7 @@
             </button>
           </span>
         </header>
+        <div id="orb-view" class="orb-view" hidden></div>
         <div id="agent-messages" class="agent-messages"></div>
         <div id="agent-session-notice" class="agent-session-notice" hidden></div>
         <form id="agent-form" class="agent-form">
@@ -758,6 +763,23 @@
                 </select>
               </div>
               <div id="settings-status" class="muted small"></div>
+            </section>
+
+            <section class="settings-group" id="settings-orb-group">
+              <h3>Daily Orb</h3>
+              <p class="muted small">An always-on daily study agent that briefs your Daily note and queues edits for approval.</p>
+              <div class="settings-row">
+                <label for="settings-orb-enabled">Daily check-in</label>
+                <input type="checkbox" id="settings-orb-enabled" />
+              </div>
+              <div class="settings-row">
+                <label for="settings-orb-time">Check-in time</label>
+                <input type="time" id="settings-orb-time" value="08:30" />
+              </div>
+              <div class="settings-row">
+                <label for="settings-orb-goal">Ongoing goal</label>
+                <input type="text" id="settings-orb-goal" placeholder="Keep a daily Orb briefing…" />
+              </div>
             </section>
           </div>
 

@@ -80,6 +80,20 @@ import {
   type AgentSettings,
   type OneShotRequest
 } from './agent'
+import {
+  getOrbState,
+  getOrbMessages,
+  runOrbCheckIn,
+  abortOrbRun,
+  saveOrbConfig,
+  saveOrbMemory,
+  approveOrbProposal,
+  dismissOrbProposal,
+  startOrbScheduler,
+  stopOrbScheduler,
+  type OrbConfig,
+  type OrbState
+} from './orb'
 
 // Nothing pi does should reach the network for catalogs or packages.
 process.env.PI_OFFLINE = '1'
@@ -978,6 +992,28 @@ function registerWorkspaceHandlers(): void {
     rememberSelfWrite(root, relPath)
     return { relPath, absolutePath: abs, title: clean, icon: '', body: '' }
   })
+  // Orb's daily briefing lives in its own folder; the panel's Briefing button
+  // opens (and creates) that page without touching the user's Daily notes.
+  ipcMain.handle('ws:briefing', async (_e, date: unknown) => {
+    const root = getWorkspace()
+    if (!root) return null
+    const clean = typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)
+      ? date
+      : new Date().toISOString().slice(0, 10)
+    const relPath = `Orb Briefings/${clean}.md`
+    const abs = join(root, relPath)
+    await fsMkdir(join(root, 'Orb Briefings'), { recursive: true })
+    try {
+      const existing = await readPage(abs, relPath)
+      if (existing) return existing
+    } catch {
+      /* not created yet */
+    }
+    const title = `Orb Briefing — ${clean}`
+    await savePage(abs, title, '', '')
+    rememberSelfWrite(root, relPath)
+    return { relPath, absolutePath: abs, title, icon: '', body: '' }
+  })
   ipcMain.handle('ws:convert-loose', async (_e, relPath: string) => {
     const root = getWorkspace()
     if (!root) return relPath
@@ -1485,7 +1521,84 @@ function registerAgentHandlers(): void {
   })
 }
 
+// ---------------- IPC: Orb (daily agent) ----------------
+
+function registerOrbHandlers(): void {
+  const pushState = (state: OrbState): void => {
+    mainWindow?.webContents.send('orb:state', state)
+  }
+  const pushFile = (relPath: string): void => {
+    mainWindow?.webContents.send('ws:external-change', relPath)
+  }
+  const requirePlainWorkspace = (): string => {
+    if (currentVault()) {
+      throw new Error('Orb is unavailable in private workspaces.')
+    }
+    const root = getWorkspace()
+    if (!root) throw new Error('Choose a workspace folder first')
+    return root
+  }
+
+  ipcMain.handle('orb:state', async () => {
+    if (currentVault()) return getOrbState(null)
+    return getOrbState(getWorkspace())
+  })
+  ipcMain.handle('orb:messages', async () => {
+    const root = getWorkspace()
+    if (!root || currentVault()) return []
+    return getOrbMessages(root)
+  })
+  ipcMain.handle('orb:run', async (_e, prompt?: string) => {
+    const root = requirePlainWorkspace()
+    const trigger = prompt && prompt.trim() ? 'message' : 'manual'
+    return runOrbCheckIn(root, {
+      trigger,
+      userPrompt: prompt,
+      onStateChange: pushState,
+      onFileChanged: pushFile
+    })
+  })
+  ipcMain.handle('orb:abort', async () => {
+    await abortOrbRun()
+    return getOrbState(currentVault() ? null : getWorkspace())
+  })
+  ipcMain.handle('orb:config', async (_e, patch: Partial<OrbConfig>) => {
+    const root = requirePlainWorkspace()
+    await saveOrbConfig(root, patch)
+    const state = await getOrbState(root)
+    pushState(state)
+    return state
+  })
+  ipcMain.handle('orb:memory', async (_e, content: string) => {
+    const root = requirePlainWorkspace()
+    await saveOrbMemory(root, content)
+    const state = await getOrbState(root)
+    pushState(state)
+    return state
+  })
+  ipcMain.handle('orb:approve', async (_e, id: string) => {
+    const root = requirePlainWorkspace()
+    const state = await approveOrbProposal(root, id, pushFile)
+    pushState(state)
+    return state
+  })
+  ipcMain.handle('orb:dismiss', async (_e, id: string) => {
+    const root = requirePlainWorkspace()
+    const state = await dismissOrbProposal(root, id)
+    pushState(state)
+    return state
+  })
+
+  startOrbScheduler({
+    getWorkspace,
+    isVaultOpen: () => Boolean(currentVault()),
+    onStateChange: pushState,
+    onFileChanged: pushFile
+  })
+}
+
 app.on('before-quit', (event) => {
+  stopOrbScheduler()
   if (!currentVault()) return
   event.preventDefault()
   void closeVaultSession().finally(() => {
@@ -1502,6 +1615,7 @@ app.whenReady().then(() => {
 
   registerWorkspaceHandlers()
   registerAgentHandlers()
+  registerOrbHandlers()
   buildAppMenu(async () => {
     mainWindow = await createWindow()
   }, async (cmd: string) => {

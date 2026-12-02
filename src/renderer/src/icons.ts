@@ -51,6 +51,7 @@ export type IconName =
   | 'check'
   | 'template'
   | 'home'
+  | 'orb'
 
 /** Glyph interiors. Stroked unless the name appears in FILLED. */
 const GLYPHS: Record<IconName, string> = {
@@ -138,7 +139,9 @@ const GLYPHS: Record<IconName, string> = {
     '<path d="M13.7 3.6H7.2a1.9 1.9 0 0 0-1.9 1.9v13a1.9 1.9 0 0 0 1.9 1.9h7.1"/>' +
     '<path d="M13.7 3.6v4.1h4.2"/><path d="M17.2 14.4v5.2"/><path d="M14.6 17h5.2"/>',
   home:
-    '<path d="M3.9 10.4 12 3.7l8.1 6.7v9.2a1.4 1.4 0 0 1-1.4 1.4H5.3a1.4 1.4 0 0 1-1.4-1.4z"/><path d="M9.4 21v-6.4h5.2V21"/>'
+    '<path d="M3.9 10.4 12 3.7l8.1 6.7v9.2a1.4 1.4 0 0 1-1.4 1.4H5.3a1.4 1.4 0 0 1-1.4-1.4z"/><path d="M9.4 21v-6.4h5.2V21"/>',
+  orb:
+    '<circle cx="12" cy="12" r="8.2"/><circle cx="12" cy="12" r="2.2"/>'
 }
 
 /** Drawn solid instead of stroked. */

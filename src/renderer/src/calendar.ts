@@ -155,6 +155,8 @@ export function setupCalendar(
     onWeek?: (key: string) => void
     /** Daily-note dates, for the little dot under a day. */
     noteDates?: () => Set<string>
+    /** Open the daily Orb agent panel. */
+    onOrb?: () => void
   }
 ): CalendarHandle {
   const now = new Date()
@@ -225,6 +227,17 @@ export function setupCalendar(
       opts.onToday?.()
     })
     bar.appendChild(todayBtn)
+
+    if (opts.onOrb) {
+      const orbBtn = document.createElement('button')
+      orbBtn.type = 'button'
+      orbBtn.id = 'cal-orb-btn'
+      orbBtn.className = 'cal-orb-btn'
+      orbBtn.title = 'Open Daily Orb'
+      orbBtn.innerHTML = '<span class="cal-orb-dot"></span>Orb'
+      orbBtn.addEventListener('click', () => opts.onOrb?.())
+      bar.appendChild(orbBtn)
+    }
 
     const grid = document.createElement('div')
     grid.className = 'cal-grid'

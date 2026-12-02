@@ -5,6 +5,7 @@ import { fillFontSelect, fontById, printableStack } from './fonts'
 import { setupOnboarding } from './onboarding'
 import { setupSidebar } from './sidebar'
 import { setupAgentPanel } from './agent'
+import { setupOrbPanel } from './orb'
 import { setupSettings } from './settings'
 import { EMOJI_LIST, EMOJI_GROUPS } from './emoji-data'
 import { applyIcon, iconEl, iconSvg, type IconName } from './icons'
@@ -1954,7 +1955,8 @@ function refreshDailySurfaces(): void {
         onPick: (date) => void openDaily(date),
         onToday: () => void openDaily(todayKey()),
         onWeek: (key) => void openWeekly(key),
-        noteDates: () => new Set(dailyNotes.map((n) => n.date))
+        noteDates: () => new Set(dailyNotes.map((n) => n.date)),
+        onOrb: () => openOrbView()
       })
     }
   } else {
@@ -2005,6 +2007,39 @@ async function openDaily(date: string): Promise<void> {
   await openRel(rel, 'page')
   refreshActiveTabLabel(dailyTitle(date), '')
   renderBreadcrumbs()
+}
+
+/** Open `Orb Briefings/YYYY-MM-DD.md`, creating it if Orb hasn't written it yet.
+ *  Briefings deliberately live outside `Daily/`: the user's daily note belongs
+ *  to the user, and the briefing is Orb's own page. */
+async function openOrbBriefing(date: string): Promise<void> {
+  if (!workspaceRootCache) return
+  const rel = `Orb Briefings/${date}.md`
+  const existing = tabIndexFor(rel)
+  if (existing >= 0) {
+    await activateTab(existing)
+    return
+  }
+  cachePage({
+    relPath: rel,
+    absolutePath: `${workspaceRootCache}/${rel}`,
+    title: `Orb Briefing — ${date}`,
+    icon: '',
+    body: ''
+  })
+  void (async () => {
+    const created = await window.api.wsBriefing(date)
+    if (!created) return
+    cachePage(created)
+    if (currentPage?.relPath === rel && !isPending(rel)) {
+      currentPage = { ...created, dirRel: dirOf(rel) }
+      pageTitleEl.value = created.title
+      refreshActiveTabLabel(created.title, created.icon)
+      if (created.body) loadIntoEditors(created.body)
+    }
+    void refreshTree()
+  })()
+  await openRel(rel, 'page')
 }
 
 async function openWeekly(key: string): Promise<void> {
@@ -4764,6 +4799,35 @@ let bootSeq = 0
 let restartAgentPanel: (() => Promise<void>) | null = null
 /** The live agent panel. Switching workspaces points it at the new root. */
 let agentPanel: ReturnType<typeof setupAgentPanel> | null = null
+let orbPanel: ReturnType<typeof setupOrbPanel> | null = null
+let agentViewMode: 'chat' | 'orb' = 'chat'
+
+function setAgentViewMode(mode: 'chat' | 'orb'): void {
+  agentViewMode = mode
+  const chatBtn = document.getElementById('agent-tab-chat')
+  const orbBtn = document.getElementById('agent-tab-orb')
+  const messagesEl = document.getElementById('agent-messages')
+  const formEl = document.getElementById('agent-form')
+  const noticeEl = document.getElementById('agent-session-notice')
+  const orbEl = document.getElementById('orb-view')
+  const statsEl = document.getElementById('agent-stats')
+  const actionsEl = document.querySelector('.agent-top-actions') as HTMLElement | null
+  chatBtn?.classList.toggle('is-active', mode === 'chat')
+  orbBtn?.classList.toggle('is-active', mode === 'orb')
+  if (messagesEl) messagesEl.hidden = mode !== 'chat'
+  if (formEl) formEl.hidden = mode !== 'chat'
+  if (noticeEl && mode !== 'chat') noticeEl.hidden = true
+  if (orbEl) orbEl.hidden = mode !== 'orb'
+  if (statsEl) statsEl.hidden = mode !== 'chat'
+  if (actionsEl) actionsEl.hidden = mode !== 'chat'
+  if (mode === 'orb') void orbPanel?.refresh()
+}
+
+function openOrbView(): void {
+  const panel = document.getElementById('agent-panel') as HTMLElement | null
+  if (panel && panel.hidden) toggleAgentPanel()
+  setAgentViewMode('orb')
+}
 
 async function initWorkspace(): Promise<void> {
   const seq = ++bootSeq
@@ -4783,6 +4847,7 @@ async function initWorkspace(): Promise<void> {
     // reopen, agentSessionRoot); it must follow us or it keeps pointing at the
     // folder we just left.
     void agentPanel?.setWorkspace(base)
+    void orbPanel?.refresh()
     // "Recent" holds workspace-relative paths, so it starts over with the
     // workspace and is only adopted back when it belongs to this one.
     recentItems = []
@@ -5138,7 +5203,7 @@ async function init(): Promise<void> {
     e.stopPropagation()
     applyExportMenuState()
     applyPageDisplay()
-    const wasHidden = pageViewMenu.hidden
+    const wasHidden = Boolean(pageViewMenu.hidden)
     if (wasHidden) {
       // Display is a sibling of the other pill menus now: opening it closes
       // whichever overflow menu was showing underneath it.
@@ -5182,6 +5247,31 @@ async function init(): Promise<void> {
     })
   })
   agentPanel = agentApi
+
+  const orbHost = document.getElementById('orb-view')
+  if (orbHost) {
+    orbPanel = setupOrbPanel(orbHost, {
+      onOpenDaily: () => void openOrbBriefing(todayKey()),
+      onOpenPage: (relPath) => void openRel(relPath, relPath.toLowerCase().endsWith('.qz') ? 'quiz' : 'page'),
+      onStateUpdated: (st) => {
+        const pending = st.proposals.filter((p) => p.status === 'pending').length
+        const active = st.running || pending > 0
+        const tabDot = document.getElementById('orb-tab-dot')
+        if (tabDot) {
+          tabDot.hidden = !active
+          tabDot.classList.toggle('is-running', st.running)
+        }
+        const calDot = document.querySelector('#cal-orb-btn .cal-orb-dot')
+        if (calDot) {
+          calDot.classList.toggle('is-running', st.running)
+          calDot.classList.toggle('has-pending', pending > 0)
+        }
+      }
+    })
+    document.getElementById('agent-tab-chat')?.addEventListener('click', () => setAgentViewMode('chat'))
+    document.getElementById('agent-tab-orb')?.addEventListener('click', () => setAgentViewMode('orb'))
+    setAgentViewMode(agentViewMode)
+  }
 
   const sizeSelect = document.getElementById('size-select') as HTMLSelectElement
   for (const s of RENDER_SIZES) {

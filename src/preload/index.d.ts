@@ -157,6 +157,7 @@ export interface Api {
   wsCreate: (payload: { parentRel: string | null; title: string }) => Promise<WorkspacePage | null>
   /** Open (or create) `Daily/YYYY-MM-DD.md` and return it. */
   wsDaily: (date: string) => Promise<WorkspacePage | null>
+  wsBriefing: (date: string) => Promise<WorkspacePage | null>
   /** Open (or create) `Weekly/YYYY-Www.md` and return it. */
   wsWeekly: (key: string) => Promise<WorkspacePage | null>
   wsIndex: () => Promise<WorkspaceIndexEntry[]>
@@ -224,6 +225,46 @@ export interface Api {
     fn: (moves: { from: string; to: string; fromDir?: string; toDir?: string }[]) => void
   ) => () => void
   onWsExternalChange: (fn: (relPath: string) => void) => () => void
+
+  orbState: () => Promise<OrbState>
+  orbMessages: () => Promise<unknown[]>
+  orbRun: (prompt?: string) => Promise<OrbState>
+  orbAbort: () => Promise<OrbState>
+  orbConfig: (patch: Partial<OrbConfig>) => Promise<OrbState>
+  orbMemory: (content: string) => Promise<OrbState>
+  orbApprove: (id: string) => Promise<OrbState>
+  orbDismiss: (id: string) => Promise<OrbState>
+  onOrbState: (cb: (state: OrbState) => void) => () => void
+}
+
+export interface OrbConfig {
+  enabled: boolean
+  paused: boolean
+  scheduleTime: string
+  goal: string
+  lastRunDate: string | null
+  lastRunAt: string | null
+  lastSummary: string | null
+}
+
+export interface OrbProposal {
+  id: string
+  createdAt: string
+  kind: 'edit' | 'create' | 'quiz'
+  title: string
+  summary: string
+  targetRelPath: string
+  content: string
+  status: 'pending' | 'approved' | 'dismissed'
+}
+
+export interface OrbState {
+  running: boolean
+  config: OrbConfig
+  proposals: OrbProposal[]
+  memory: string
+  lastError: string | null
+  sessionFile: string | null
 }
 
 declare global {
