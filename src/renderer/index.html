@@ -36,6 +36,29 @@
         </button>
       </div>
       <div class="titlebar-right">
+        <button id="export-pdf-btn" class="tb-btn tb-text" title="Export this page as a PDF — choose margins, title and icon">
+          Export
+        </button>
+        <button id="page-mode-btn" class="tb-btn tb-text" title="Live PDF preview — the real export pagination (⌘⇧P)">
+          Preview
+        </button>
+        <div id="export-menu" class="export-menu" hidden>
+          <div class="export-row-label">Margins</div>
+          <div class="export-seg" id="export-margins">
+            <button type="button" class="export-seg-btn" data-margin="thin">Thin</button>
+            <button type="button" class="export-seg-btn" data-margin="medium">Medium</button>
+            <button type="button" class="export-seg-btn" data-margin="wide">Wide</button>
+          </div>
+          <label class="export-check">
+            <input type="checkbox" id="export-title" />
+            <span>Include title</span>
+          </label>
+          <label class="export-check">
+            <input type="checkbox" id="export-icon" />
+            <span>Include icon</span>
+          </label>
+          <button id="export-run" class="btn primary export-run">Export PDF…</button>
+        </div>
         <button id="toggle-split-btn" class="tb-btn" title="Split view: two pages side by side">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3.5" y="4.5" width="17" height="15" rx="2.4"/><line x1="12" y1="4.5" x2="12" y2="19.5"/></svg>
         </button>
@@ -210,9 +233,6 @@
                 <button id="crumb-focus-btn" class="page-pill-btn" title="Focus mode">
                   <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H5.5A1.5 1.5 0 0 0 4 5.5V9"/><path d="M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9"/><path d="M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15"/><path d="M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"/></svg>
                 </button>
-                <button id="export-pdf-btn" class="page-pill-btn" title="Export this page as a PDF">
-                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.8v11.4"/><path d="M7.5 10.7 12 15.2l4.5-4.5"/><path d="M4.6 19.6h14.8"/></svg>
-                </button>
                 <button id="page-view-btn" class="page-pill-btn page-pill-text" title="Display: title, icon, font, size, theme and margins">
                   Display <span class="chev"></span>
                 </button>
@@ -242,27 +262,8 @@
                   <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="6" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18" cy="12" r="1"/></svg>
                 </button>
 
-                <div id="export-menu" class="export-menu" hidden>
-                  <div class="export-row-label">Margins</div>
-                  <div class="export-seg" id="export-margins">
-                    <button type="button" class="export-seg-btn" data-margin="thin">Thin</button>
-                    <button type="button" class="export-seg-btn" data-margin="medium">Medium</button>
-                    <button type="button" class="export-seg-btn" data-margin="wide">Wide</button>
-                  </div>
-                  <label class="export-check">
-                    <input type="checkbox" id="export-title" />
-                    <span>Include title</span>
-                  </label>
-                  <label class="export-check">
-                    <input type="checkbox" id="export-icon" />
-                    <span>Include icon</span>
-                  </label>
-                  <button id="export-run" class="btn primary export-run">Export PDF…</button>
-                </div>
-
                 <div id="page-more-menu" class="page-pill-menu" hidden>
                   <span id="save-status" class="save-status"></span>
-                  <button id="page-mode-btn" class="ghost-btn" title="Live PDF preview (⌘⇧P)">Preview</button>
                   <button id="toggle-source-btn" class="ghost-btn" title="Toggle source view (⌘⇧E)">Source</button>
                 </div>
                 <button id="page-icon" class="page-icon" title="Set page icon" hidden></button>

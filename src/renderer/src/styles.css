@@ -3705,6 +3705,7 @@ body.resizing-h {
   #crumb-bar,
   .crumb-bar,
   .page-hover-actions,
+  .page-head-pill,
   .sidebar-footer,
   .welcome,
   #locked-view,
@@ -7836,7 +7837,7 @@ body {
 }
 
 .titlebar-left { gap: 4px; }
-.titlebar-right { gap: 1px; }
+.titlebar-right { gap: 1px; position: relative; }
 
 .traffic-space {
   width: 78px;
@@ -7861,6 +7862,16 @@ body {
   cursor: pointer;
   -webkit-app-region: no-drag;
   transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+/* Text action in the titlebar (Export, Preview). */
+.tb-btn.tb-text {
+  width: auto;
+  padding: 0 9px;
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--muted-2);
+  white-space: nowrap;
 }
 
 .tb-btn:hover { background: var(--elevated); color: var(--text); }
