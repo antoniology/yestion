@@ -3770,6 +3770,18 @@ body.resizing-h {
     display: none !important;
   }
 
+  /* Nothing in the header is being printed: don't let its empty box push the
+     page content down. */
+  html[data-print-title='off'][data-print-icon='off'] .page-header {
+    display: none !important;
+  }
+
+  /* The first block's own top margin added a second gap under the page margin. */
+  .markdown-body .ProseMirror > :first-child,
+  .markdown-body .ProseMirror > p:first-child {
+    margin-top: 0 !important;
+  }
+
   /* --print-font is set by the renderer right before printing: the user's
      font with an embeddable CJK family in front of the generic fallback. */
   .markdown-body,
