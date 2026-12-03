@@ -42,6 +42,31 @@
         <button id="page-mode-btn" class="tb-btn tb-text" title="Live PDF preview — the real export pagination (⌘⇧P)">
           Preview
         </button>
+        <button id="page-view-btn" class="tb-btn tb-text" title="Display: title, icon, font, size, theme and margins">
+          Display <span class="chev"></span>
+        </button>
+        <div id="page-view-menu" class="page-view-menu" hidden>
+          <label class="export-check">
+            <input type="checkbox" id="pv-title" />
+            <span>Show title</span>
+          </label>
+          <label class="export-check">
+            <input type="checkbox" id="pv-icon" />
+            <span>Show icon</span>
+          </label>
+          <div class="export-row-label">Font</div>
+          <select id="font-select" class="topbar-select" title="Text font"></select>
+          <div class="export-row-label">Size</div>
+          <select id="size-select" class="topbar-select" title="Text size"></select>
+          <div class="export-row-label">Theme</div>
+          <select id="theme-select" class="topbar-select" title="Theme"></select>
+          <div class="export-row-label">Margins</div>
+          <div class="export-seg">
+            <button type="button" class="export-seg-btn" data-margin="thin">Thin</button>
+            <button type="button" class="export-seg-btn" data-margin="medium">Medium</button>
+            <button type="button" class="export-seg-btn" data-margin="wide">Wide</button>
+          </div>
+        </div>
         <div id="export-menu" class="export-menu" hidden>
           <div class="export-row-label">Margins</div>
           <div class="export-seg" id="export-margins">
@@ -233,31 +258,6 @@
                 <button id="crumb-focus-btn" class="page-pill-btn" title="Focus mode">
                   <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H5.5A1.5 1.5 0 0 0 4 5.5V9"/><path d="M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9"/><path d="M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15"/><path d="M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"/></svg>
                 </button>
-                <button id="page-view-btn" class="page-pill-btn page-pill-text" title="Display: title, icon, font, size, theme and margins">
-                  Display <span class="chev"></span>
-                </button>
-                <div id="page-view-menu" class="page-view-menu" hidden>
-                  <label class="export-check">
-                    <input type="checkbox" id="pv-title" />
-                    <span>Show title</span>
-                  </label>
-                  <label class="export-check">
-                    <input type="checkbox" id="pv-icon" />
-                    <span>Show icon</span>
-                  </label>
-                  <div class="export-row-label">Font</div>
-                  <select id="font-select" class="topbar-select" title="Text font"></select>
-                  <div class="export-row-label">Size</div>
-                  <select id="size-select" class="topbar-select" title="Text size"></select>
-                  <div class="export-row-label">Theme</div>
-                  <select id="theme-select" class="topbar-select" title="Theme"></select>
-                  <div class="export-row-label">Margins</div>
-                  <div class="export-seg">
-                    <button type="button" class="export-seg-btn" data-margin="thin">Thin</button>
-                    <button type="button" class="export-seg-btn" data-margin="medium">Medium</button>
-                    <button type="button" class="export-seg-btn" data-margin="wide">Wide</button>
-                  </div>
-                </div>
                 <button id="page-more-btn" class="page-pill-btn" title="More">
                   <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="6" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18" cy="12" r="1"/></svg>
                 </button>
