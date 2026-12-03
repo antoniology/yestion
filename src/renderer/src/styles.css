@@ -3747,6 +3747,18 @@ body.resizing-h {
     -webkit-backdrop-filter: none !important;
   }
 
+  /* The screen column carries breathing room above the editor (and the first
+     heading carries its own top margin). On paper that stacked into a large
+     blank gap between the title and the first line; the export margins already
+     provide the page edge. */
+  .page-reading-column {
+    padding-top: 0 !important;
+  }
+
+  .markdown-body > :first-child {
+    margin-top: 0 !important;
+  }
+
   /* Options chosen in the export popover (set on <html> right before printing) */
   html[data-print-title='off'] .page-title,
   html[data-print-title='off'] #page-title {
