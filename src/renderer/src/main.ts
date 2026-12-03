@@ -3377,9 +3377,31 @@ interface PrintPayload {
   docTitle?: string
 }
 
+/**
+ * The paper's text. Many pages in the old workspace begin with a bare `---`
+ * separator after the front matter (a Yestion convention); markdown renders it
+ * as a rule, so every PDF opened with a stray line above the title. Exports and
+ * the live preview drop leading `---` rules (and any front matter, should a
+ * page ever arrive with it) without touching the file itself.
+ */
+function printableMarkdown(markdown: string): string {
+  let md = markdown.replace(/^﻿/, '')
+  // Belt and braces: the body is normally front-matter-free already.
+  md = md.replace(
+    /^---[ \t]*\r?\n(?:[ \t]*(?:title|icon):[^\n]*\r?\n)+[ \t]*---[ \t]*(?:\r?\n|$)/,
+    ''
+  )
+  for (;;) {
+    const next = md.replace(/^[ \t\r\n]*---[ \t]*(?:\r?\n|$)/, '')
+    if (next === md) break
+    md = next
+  }
+  return md.replace(/^[ \t\r\n]+/, '')
+}
+
 function printPayload(markdown: string): PrintPayload {
   return {
-    markdown,
+    markdown: printableMarkdown(markdown),
     baseDir: currentPage ? currentPage.absolutePath.replace(/\/[^/]*$/, '') : null,
     title: currentPage?.title ?? '',
     icon: currentPage?.icon ?? '',
