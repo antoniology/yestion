@@ -303,6 +303,34 @@ export async function buildLinkTree(root: string): Promise<TreeNode> {
     roots.push(node)
   }
 
+  // Orb writes one page per day into its own folder. Nothing links to those
+  // pages, so the link model would otherwise bury them in Bin — but the folder
+  // is a destination the user opens by name, so it is always a root and its
+  // pages are listed newest first.
+  const ORB_DIR = 'Orb Briefings'
+  const briefings = scan.pages
+    .filter((p) => p.relPath === ORB_DIR || p.relPath.startsWith(`${ORB_DIR}/`))
+    .sort((a, b) => b.title.localeCompare(a.title))
+  if (briefings.length > 0) {
+    const children: TreeNode[] = []
+    for (const p of briefings) {
+      if (seen.has(p.relPath)) continue
+      seen.add(p.relPath)
+      const node = pageNode(p)
+      node.children = buildChildren(p, seen)
+      children.push(node)
+    }
+    roots.push({
+      name: ORB_DIR,
+      path: join(root, ORB_DIR),
+      relPath: ORB_DIR,
+      kind: 'folder',
+      title: ORB_DIR,
+      icon: '🔮',
+      children
+    })
+  }
+
   // Everything unreachable: bin contents, orphan pages, unreferenced files.
   const binEntries: TreeNode[] = []
   for (const p of scan.pages) {
