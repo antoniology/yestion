@@ -257,12 +257,22 @@ export function setupSettings(opts: SettingsOpts): { show: () => void; close: ()
     if (saveTimer !== null) window.clearTimeout(saveTimer)
     saveTimer = window.setTimeout(() => {
       saveTimer = null
-      void window.api.providersSave(providers).then(() => {
-        opts.onAgentSettingsChanged()
-        void fillModelSelect()
-        ;(window as any).__reloadModels?.()  // refresh the composer model picker
-      })
+      void persistProviders()
     }, 400)
+  }
+
+  async function persistProviders(): Promise<void> {
+    await window.api.providersSave(providers)
+    opts.onAgentSettingsChanged()
+    void fillModelSelect()
+    ;(window as any).__reloadModels?.() // refresh the composer model picker
+  }
+
+  function flushPendingProviderSave(): void {
+    if (saveTimer === null) return
+    window.clearTimeout(saveTimer)
+    saveTimer = null
+    void persistProviders()
   }
 
   // ---- providers ----------------------------------------------------------
@@ -579,6 +589,7 @@ export function setupSettings(opts: SettingsOpts): { show: () => void; close: ()
         }
         providers.push(ollama)
         renderProviders()
+        scheduleSave()
       }
       const res = await window.api.providersOllama(ollama.baseUrl)
       statusEl.textContent = `Ollama: ${res.message}`
@@ -604,21 +615,6 @@ export function setupSettings(opts: SettingsOpts): { show: () => void; close: ()
         statusEl.textContent = `Ollama: added ${added} model${added === 1 ? '' : 's'}.`
       }
     })()
-  })
-
-  // The Save button flushes the debounced writes right away.
-  document.getElementById('settings-save')?.addEventListener('click', () => {
-    if (saveTimer !== null) {
-      window.clearTimeout(saveTimer)
-      saveTimer = null
-    }
-    statusEl.textContent = 'Saving…'
-    void window.api.providersSave(providers).then(() => {
-      const total = providers.reduce((n, p) => n + p.models.length, 0)
-      statusEl.textContent = `Saved — ${providers.length} provider(s), ${total} model(s).`
-      void fillModelSelect()
-      ;(window as any).__reloadModels?.()  // refresh the composer model picker
-    })
   })
 
   defaultModelSelect.addEventListener('change', () => {
@@ -731,6 +727,7 @@ export function setupSettings(opts: SettingsOpts): { show: () => void; close: ()
    *  click elsewhere) can close the modal too. */
   function close(): HTMLElement | null {
     if (backdrop.hidden) return null
+    flushPendingProviderSave()
     backdrop.hidden = true
     return backdrop
   }
@@ -740,17 +737,6 @@ export function setupSettings(opts: SettingsOpts): { show: () => void; close: ()
   })
   document.getElementById('settings-close')?.addEventListener('click', () => {
     close()
-  })
-
-  // Cancel = discard whatever hasn't been flushed yet and reload from disk.
-  document.getElementById('settings-cancel')?.addEventListener('click', () => {
-    if (saveTimer !== null) {
-      window.clearTimeout(saveTimer)
-      saveTimer = null
-    }
-    void loadProviders().then(() => {
-      statusEl.textContent = 'Reverted unsaved changes.'
-    })
   })
 
   return { show, close }
