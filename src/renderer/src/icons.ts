@@ -172,10 +172,17 @@ export function iconEl(name: IconName, size = 15, strokeWidth = 1.5): SVGSVGElem
  */
 export function applyIcon(
   el: HTMLElement,
-  _emoji: string | null | undefined,
+  emoji: string | null | undefined,
   fallback: IconName,
   size = 14
 ): void {
-  el.classList.remove('is-emoji')
+  // A page's own emoji is its identity; only pages without one fall back to
+  // line art. (The Octarine pass dropped this branch, which is why every icon
+  // — the page header included — always looked like a generic document.)
+  el.classList.toggle('is-emoji', !!emoji)
+  if (emoji) {
+    el.textContent = emoji
+    return
+  }
   el.replaceChildren(iconEl(fallback, size))
 }

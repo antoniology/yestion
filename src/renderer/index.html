@@ -48,11 +48,11 @@
         <div id="page-view-menu" class="page-view-menu" hidden>
           <label class="export-check">
             <input type="checkbox" id="pv-title" />
-            <span>Show title</span>
+            <span>Title in PDF</span>
           </label>
           <label class="export-check">
             <input type="checkbox" id="pv-icon" />
-            <span>Show icon</span>
+            <span>Icon in PDF</span>
           </label>
           <div class="export-row-label">Font</div>
           <select id="font-select" class="topbar-select" title="Text font"></select>
@@ -249,6 +249,7 @@
             <header class="page-header">
               <div class="page-head-main">
                 <div id="breadcrumbs" class="page-context"></div>
+                <button id="page-icon" class="page-icon" title="Set page icon"></button>
                 <input id="page-title" class="page-title" placeholder="Untitled" spellcheck="false" />
               </div>
               <div class="page-head-pill">
@@ -266,7 +267,6 @@
                   <span id="save-status" class="save-status"></span>
                   <button id="toggle-source-btn" class="ghost-btn" title="Toggle source view (⌘⇧E)">Source</button>
                 </div>
-                <button id="page-icon" class="page-icon" title="Set page icon" hidden></button>
               </div>
             </header>
             <div class="page-reading-column">

@@ -170,7 +170,7 @@ function pageRow(
   row.className = 'tree-item' + (opts.currentRel === page.relPath ? ' active' : '')
   const icon = document.createElement('span')
   icon.className = 'tree-icon'
-  applyIcon(icon, null, iconForNode(page), 14)
+  applyIcon(icon, page.icon, iconForNode(page), 14)
   const label = document.createElement('span')
   label.className = 'tree-label'
   label.textContent = page.title ?? page.name
