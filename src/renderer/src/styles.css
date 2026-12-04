@@ -4957,9 +4957,13 @@ body.resizing-h { cursor: col-resize; user-select: none; }
   transform: rotate(-90deg);
 }
 
-/* The page title and icon are part of the page's identity, not page
-   furniture: Notion always shows them, and the Display toggles govern the
-   PDF only. */
+#page-view.hide-title .page-title,
+#page-view.hide-title #page-title,
+#page-view.hide-icon .page-icon,
+#page-view.hide-icon #page-icon,
+#page-view.no-header .page-header {
+  display: none !important;
+}
 
 .split-head {
   flex: 0 0 auto;
