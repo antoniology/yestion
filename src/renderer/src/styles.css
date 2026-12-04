@@ -3803,6 +3803,16 @@ body.resizing-h {
     font-family: var(--font-mono), 'Arial Unicode MS', 'Songti SC', monospace;
   }
 
+  /* SVG text carries its own font-family — usually `-apple-system, …
+     'PingFang SC'`. Chromium cannot embed PingFang's glyphs into a PDF from
+     an SVG text run, so every Chinese label in an exported diagram vanished
+     while the on-screen page was fine. Print diagrams with the same
+     embeddable stack the body uses. */
+  .markdown-body svg text,
+  .raw-html-node svg text {
+    font-family: var(--print-font, var(--preview-font)) !important;
+  }
+
   .markdown-body {
     max-width: none !important;
     margin: 0 !important;
