@@ -1246,6 +1246,14 @@ const RichTable = Table.extend({
         renderHTML: (attrs: Record<string, unknown>) => ({
           'data-bold-axis': String(attrs.boldAxis ?? 'row')
         })
+      },
+      /** Let the table grow past the reading column instead of squeezing cells. */
+      wide: {
+        default: false,
+        parseHTML: (el: HTMLElement) => el.getAttribute('data-wide') === 'true',
+        renderHTML: (attrs: Record<string, unknown>) => ({
+          'data-wide': attrs.wide ? 'true' : 'false'
+        })
       }
     }
   },
@@ -1275,7 +1283,8 @@ const RichTable = Table.extend({
           // table is written as its HTML form — which the loader parses back.
           const styled =
             String(node.attrs.tableStyle ?? 'standard') !== 'standard' ||
-            String(node.attrs.boldAxis ?? 'row') !== 'row'
+            String(node.attrs.boldAxis ?? 'row') !== 'row' ||
+            Boolean(node.attrs.wide)
           if (!pipeSafe || styled) {
             // Keep the <table> wrapper: serializing node.content alone wrote bare
             // <tr>/<th> elements, which stopped being a table on the next load —
@@ -1363,6 +1372,7 @@ const TableStyleDecoration = Extension.create({
         if (!el) return
         el.setAttribute('data-table-style', String(node.attrs.tableStyle ?? 'standard'))
         el.setAttribute('data-bold-axis', node.attrs.boldAxis === 'column' ? 'column' : 'row')
+        el.setAttribute('data-wide', node.attrs.wide ? 'true' : 'false')
         el.setAttribute('data-editing', pos === activePos ? 'true' : 'false')
       })
     }
@@ -2428,6 +2438,7 @@ function openTableSizePicker(editor: Editor, anchor: { left: number; top: number
 let tableToolbar: HTMLElement | null = null
 let tableStyleSelect: HTMLSelectElement | null = null
 let tableBoldAxisSelect: HTMLSelectElement | null = null
+let tableWideBtn: HTMLButtonElement | null = null
 
 function tableToolbarEl(): HTMLElement {
   if (tableToolbar) return tableToolbar
@@ -2506,6 +2517,23 @@ function tableToolbarEl(): HTMLElement {
       void editor.chain().focus().updateAttributes('table', { boldAxis: value }).run()
   )
 
+  // Let a data-heavy table run past the reading column instead of wrapping
+  // every cell. The page gains a horizontal scrollbar for it.
+  tableWideBtn = document.createElement('button')
+  tableWideBtn.type = 'button'
+  tableWideBtn.className = 'table-tool-btn table-wide-btn'
+  tableWideBtn.textContent = '∞'
+  tableWideBtn.title = 'Infinite width — let this table run past the reading column'
+  tableWideBtn.addEventListener('mousedown', (e) => {
+    e.preventDefault()
+    e.stopPropagation()
+    const editor = currentEditorRef
+    if (!editor) return
+    const wide = Boolean(editor.getAttributes('table').wide)
+    void editor.chain().focus().updateAttributes('table', { wide: !wide }).run()
+  })
+  bar.appendChild(tableWideBtn)
+
   document.body.appendChild(bar)
   tableToolbar = bar
   return bar
@@ -2528,9 +2556,14 @@ function updateTableToolbar(editor: Editor): void {
   }
   const rect = table.getBoundingClientRect()
   bar.hidden = false
-  const attrs = editor.getAttributes('table') as { tableStyle?: string; boldAxis?: string }
+  const attrs = editor.getAttributes('table') as {
+    tableStyle?: string
+    boldAxis?: string
+    wide?: boolean
+  }
   if (tableStyleSelect) tableStyleSelect.value = String(attrs.tableStyle ?? 'standard')
   if (tableBoldAxisSelect) tableBoldAxisSelect.value = attrs.boldAxis === 'column' ? 'column' : 'row'
+  tableWideBtn?.classList.toggle('active', Boolean(attrs.wide))
   const width = bar.offsetWidth || 260
   bar.style.left = Math.max(8, Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - 8)) + 'px'
   bar.style.top = Math.max(6, rect.top - bar.offsetHeight - 6) + 'px'

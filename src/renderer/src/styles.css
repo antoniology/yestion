@@ -1726,6 +1726,20 @@ body.resizing-h {
   border-radius: var(--r-md);
 }
 
+/* Infinite width: content-sized columns that may run past the reading column;
+   the table wrapper (or the table itself, at display:block) scrolls. */
+.markdown-body table[data-wide='true'] {
+  display: table;
+  width: max-content;
+  min-width: 100%;
+  max-width: none;
+}
+
+.markdown-body table[data-wide='true'] th,
+.markdown-body table[data-wide='true'] td {
+  white-space: nowrap;
+}
+
 .markdown-body th,
 .markdown-body td {
   /* A cell has to be a containing block: the cell-selection wash below is an
@@ -2345,6 +2359,11 @@ body.resizing-h {
 .table-tool-btn:hover {
   background: var(--hover-bg);
   color: var(--text);
+}
+
+.table-tool-btn.active {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
 }
 
 .table-tool-sep {
@@ -3823,6 +3842,18 @@ body.resizing-h {
     padding: 0 !important;
     font-size: calc(12pt * var(--render-font-scale, 1)) !important;
     line-height: 1.55;
+  }
+
+  /* Paper cannot scroll: an infinite-width table would be clipped at the page
+     edge, so let its columns wrap back inside the sheet. */
+  .markdown-body table[data-wide='true'] {
+    display: table !important;
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+  .markdown-body table[data-wide='true'] th,
+  .markdown-body table[data-wide='true'] td {
+    white-space: normal !important;
   }
 
   .page-title,
