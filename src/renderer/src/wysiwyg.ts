@@ -1,6 +1,7 @@
 import { Editor, Extension, InputRule, Mark, Node as TipTapNode, getHTMLFromFragment } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 import Paragraph from '@tiptap/extension-paragraph'
+import Heading from '@tiptap/extension-heading'
 import HardBreak from '@tiptap/extension-hard-break'
 import { Markdown } from 'tiptap-markdown'
 import { Placeholder } from '@tiptap/extensions'
@@ -2801,6 +2802,40 @@ function hideContextToolbars(): HTMLElement[] {
   return closed
 }
 
+// Block alignment. Markdown has no alignment syntax, so an aligned paragraph
+// or heading is written back as its HTML form (see the serializers below) —
+// the same trick styled tables use.
+const TextAlign = Extension.create({
+  name: 'yestionTextAlign',
+  addGlobalAttributes() {
+    return [
+      {
+        types: ['paragraph', 'heading'],
+        attributes: {
+          textAlign: {
+            default: null,
+            parseHTML: (el: HTMLElement) => {
+              const v = el.getAttribute('data-align') || el.style.textAlign || ''
+              return v === 'left' || v === 'center' || v === 'right' ? v : null
+            },
+            renderHTML: (attrs: Record<string, unknown>) => {
+              const align = attrs.textAlign
+              if (align !== 'left' && align !== 'center' && align !== 'right') return {}
+              return { 'data-align': align, style: `text-align:${align}` }
+            }
+          }
+        }
+      }
+    ]
+  }
+})
+
+function setBlockAlign(editor: Editor, align: 'left' | 'center' | 'right'): void {
+  const type = editor.isActive('heading') ? 'heading' : 'paragraph'
+  // Left is the document default; clearing the attribute keeps the markdown clean.
+  editor.chain().focus().updateAttributes(type, { textAlign: align === 'left' ? null : align }).run()
+}
+
 // ---------------------------------------------------------------------------
 // Slash command menu ("/" like Notion)
 // ---------------------------------------------------------------------------
@@ -2824,6 +2859,8 @@ const SLASH_COMMANDS: SlashCommand[] = [
   { icon: 'H1', title: 'Heading 1', keywords: 'h1 heading title', run: (e) => void e.chain().setHeading({ level: 1 }).run() },
   { icon: 'H2', title: 'Heading 2', keywords: 'h2 heading', run: (e) => void e.chain().setHeading({ level: 2 }).run() },
   { icon: 'H3', title: 'Heading 3', keywords: 'h3 heading', run: (e) => void e.chain().setHeading({ level: 3 }).run() },
+  { icon: '⇤', title: 'Left align', keywords: 'align left text paragraph justification', run: (e) => setBlockAlign(e, 'left') },
+  { icon: '↔', title: 'Center align', keywords: 'align center centre middle text paragraph justification', run: (e) => setBlockAlign(e, 'center') },
   { icon: '•', title: 'Bullet list', keywords: 'bullet list ul unordered', run: (e) => void e.chain().toggleBulletList().run() },
   { icon: '1.', title: 'Numbered list', keywords: 'numbered list ol ordered', run: (e) => void e.chain().toggleOrderedList().run() },
   { icon: '☐', title: 'To-do list', keywords: 'todo task checkbox', run: (e) => void e.chain().toggleTaskList().run() },
@@ -3133,7 +3170,7 @@ export function createRichEditor(
     content: initialMarkdown,
     extensions: [
       StarterKit.configure({
-        heading: { levels: [1, 2, 3, 4, 5, 6] },
+        heading: false,
         link: { openOnClick: false, autolink: true },
         // Replaced below with versions whose markdown serializers preserve
         // line structure. (tiptap extension storage is a fresh getter copy,
@@ -3148,7 +3185,12 @@ export function createRichEditor(
         addStorage() {
           return {
             markdown: {
-              serialize(state: MarkdownSerializerState, node: PMNode): void {
+              serialize(this: { editor: Editor }, state: MarkdownSerializerState, node: PMNode): void {
+                if (node.attrs.textAlign) {
+                  state.write(getHTMLFromFragment(PMFragment.from(node), this.editor.schema))
+                  state.closeBlock(node)
+                  return
+                }
                 if (node.content.size === 0) {
                   state.write('\\')
                   state.closeBlock(node)
@@ -3161,6 +3203,26 @@ export function createRichEditor(
           }
         }
       }),
+      TextAlign,
+      Heading.extend({
+        addStorage() {
+          return {
+            markdown: {
+              serialize(this: { editor: Editor }, state: MarkdownSerializerState, node: PMNode): void {
+                if (node.attrs.textAlign) {
+                  state.write(getHTMLFromFragment(PMFragment.from(node), this.editor.schema))
+                  state.closeBlock(node)
+                  return
+                }
+                const level = Number(node.attrs.level) || 1
+                state.write('#'.repeat(level) + ' ')
+                state.renderInline(node)
+                state.closeBlock(node)
+              }
+            }
+          }
+        }
+      }).configure({ levels: [1, 2, 3, 4, 5, 6] }),
       // tiptap-markdown's default hard-break serializer only emits a break
       // when a different node type follows, so trailing breaks (Shift+Enter at
       // a paragraph's end, break-only answer lines) were dropped on save.

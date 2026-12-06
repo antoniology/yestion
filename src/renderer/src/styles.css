@@ -1727,6 +1727,14 @@ body.resizing-h {
   border-radius: var(--r-md);
 }
 
+.markdown-body [data-align='center'] {
+  text-align: center;
+}
+
+.markdown-body [data-align='left'] {
+  text-align: left;
+}
+
 /* Infinite width: content-sized columns that may run past the reading column;
    the table wrapper (or the table itself, at display:block) scrolls. */
 .markdown-body table[data-wide='true'] {
