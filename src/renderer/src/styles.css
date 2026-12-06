@@ -1590,6 +1590,7 @@ body.resizing-h {
    ============================================================ */
 
 .markdown-body {
+  --todo-line-height: 1.65;
   max-width: 880px;
   margin: 0 auto;
   padding: 10px 88px 160px;
@@ -1742,6 +1743,7 @@ body.resizing-h {
 
 .markdown-body th,
 .markdown-body td {
+  --todo-line-height: 1.4;
   /* A cell has to be a containing block: the cell-selection wash below is an
      absolutely positioned overlay, and with no positioned cell it resolved
      against the editor's own (very tall) box instead — one document-sized
@@ -2387,23 +2389,27 @@ body.resizing-h {
   flex: 0 0 16px;
   width: 16px;
   height: 16px;
-  /* Centre the box on the first line of text: the paragraph starts 0.2em
-     down, and the text's optical centre is half a line-height below that.
-     The old fixed 4px left the box nearly a line above the words at larger
-     reading sizes. */
-  margin-top: calc(1.025 * var(--render-font-size, 16px) - 8px);
+  /* Centre the box on the first line of text. The em values resolve against
+     the text this box sits in (the item inherits the surrounding font size),
+     so the offset stays correct inside table cells, which are smaller. */
+  margin-top: calc(0.2em + (var(--todo-line-height, 1.65) * 1em - 16px) / 2);
   border-radius: 4px;
   border: 1.5px solid var(--muted-3);
   background: transparent;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 10px;
+  font-size: inherit;
   line-height: 1;
   color: #fff;
   cursor: pointer;
   user-select: none;
   transition: background 100ms ease, border-color 100ms ease, transform 80ms ease;
+}
+
+.markdown-body .todo-mark {
+  font-size: 10px;
+  line-height: 1;
 }
 
 .markdown-body .todo-box:hover {

@@ -1138,6 +1138,12 @@ const RichTaskItem = TaskItem.extend({
       box.className = 'todo-box'
       box.contentEditable = 'false'
       box.title = 'Click to cycle: empty → in progress → done'
+      // The glyph lives in its own box so the outer element can inherit the
+      // surrounding text size (its margin then adapts inside table cells,
+      // where the font is smaller).
+      const mark = document.createElement('span')
+      mark.className = 'todo-mark'
+      box.appendChild(mark)
       const content = document.createElement('div')
       content.className = 'todo-content'
       li.append(box, content)
@@ -1147,7 +1153,7 @@ const RichTaskItem = TaskItem.extend({
         li.setAttribute('data-status', status)
         li.setAttribute('data-checked', String(status === 'done'))
         box.setAttribute('data-status', status)
-        box.textContent = status === 'done' ? '✓' : status === 'doing' ? '●' : ''
+        mark.textContent = status === 'done' ? '✓' : status === 'doing' ? '●' : ''
       }
 
       const stop = (e: Event): void => {
