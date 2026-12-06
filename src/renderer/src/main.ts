@@ -4662,7 +4662,7 @@ document.getElementById('toggle-sidebar-btn')!.addEventListener('click', () => {
 
 // ---- Octarine titlebar, sidebar views, quick search, focus mode ----
 document.getElementById('quick-search-btn')!.addEventListener('click', () => openSearch())
-document.getElementById('titlebar-new-note')!.addEventListener('click', () => void createNewPage(null))
+document.getElementById('titlebar-new-note')!.addEventListener('click', () => void newTab())
 document.getElementById('mode-notes')!.addEventListener('click', () => void activateSidebarMode('notes'))
 document.getElementById('mode-templates')!.addEventListener('click', () => void activateSidebarMode('templates'))
 document.getElementById('mode-views')!.addEventListener('click', () => void activateSidebarMode('views'))
