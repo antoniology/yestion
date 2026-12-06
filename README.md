@@ -8,12 +8,12 @@
 
 ## Download
 
-**[Download Yestion 1.0.0 for macOS →](https://github.com/antoniology/yestion/releases/latest)**
+**[Download Yestion 1.1.0 for macOS →](https://github.com/antoniology/yestion/releases/latest)**
 (Apple Silicon, macOS 12 or later). The release carries
-`Yestion-1.0.0-arm64.zip` and its SHA-256 checksum.
+`Yestion-1.1.0-arm64.zip` and its SHA-256 checksum.
 
 The same zip is also committed at
-[`release/Yestion-1.0.0-arm64.zip`](release/Yestion-1.0.0-arm64.zip) via **Git
+[`release/Yestion-1.1.0-arm64.zip`](release/Yestion-1.1.0-arm64.zip) via **Git
 LFS** (`git lfs pull` after cloning).
 
 The app is **ad-hoc signed**, not notarized (this project has no Apple Developer
