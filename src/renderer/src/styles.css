@@ -1791,6 +1791,14 @@ body.resizing-h {
   border: none;
 }
 
+/* These two styles are about the rules alone — a filled header row reads as a
+   standard table wearing a costume. (The later theme rule paints every `th`
+   with a field tint.) */
+.markdown-body table[data-table-style='borderless'] th,
+.markdown-body table[data-table-style='latex'] th {
+  background: transparent;
+}
+
 /* LaTeX: one rule, between the header and the body — nothing else. */
 .markdown-body table[data-table-style='latex'] th,
 .markdown-body table[data-table-style='latex'] td {
