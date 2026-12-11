@@ -253,6 +253,7 @@ const api = {
   /** Several keys in one write (e.g. openTabs + activeTab). */
   setSettingsMany: (patch: Record<string, unknown>): Promise<void> =>
     ipcRenderer.invoke('settings:setMany', patch),
+  setAppIcon: (dataUrl: string): Promise<boolean> => ipcRenderer.invoke('app:icon', dataUrl),
   onMenuAction: (callback: (action: string) => void): (() => void) => {
     const listener = (_e: Electron.IpcRendererEvent, action: string): void => callback(action)
     ipcRenderer.on('menu-action', listener)

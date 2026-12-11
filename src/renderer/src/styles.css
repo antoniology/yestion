@@ -10055,6 +10055,14 @@ body {
   background: var(--panel-bg);
 }
 
+.settings-app-icon-row { align-items: center; }
+.settings-app-icon-preview {
+  width: 76px;
+  height: 76px;
+  border-radius: 18px;
+  box-shadow: var(--shadow-sm);
+}
+
 .theme-presets {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));

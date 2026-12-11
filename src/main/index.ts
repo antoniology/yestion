@@ -1,4 +1,4 @@
-import { app, shell, BrowserWindow, ipcMain, dialog, Menu, clipboard, nativeTheme } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, dialog, Menu, clipboard, nativeTheme, nativeImage } from 'electron'
 import { basename, join, dirname } from 'node:path'
 import {
   writeFile as fsp,
@@ -435,6 +435,16 @@ function destroyPrintHost(): void {
 }
 
 function registerWorkspaceHandlers(): void {
+  // Runtime Dock icon (the settings' app-icon picker). Only PNG data URLs from
+  // our own renderer reach here; anything else is ignored.
+  ipcMain.handle('app:icon', (_e, dataUrl: unknown) => {
+    if (process.platform !== 'darwin' || !app.dock) return false
+    if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/png;base64,')) return false
+    const image = nativeImage.createFromDataURL(dataUrl)
+    if (image.isEmpty()) return false
+    app.dock.setIcon(image)
+    return true
+  })
   ipcMain.handle('ws:get', async () => {
     const vault = currentVault()
     return {

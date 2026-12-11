@@ -1,6 +1,7 @@
 import { createRichEditor, dismissEditorFloats, localFileUrl, onEditorCountChange, readCounts, type RichEditor, type YestionPageOpts } from './wysiwyg'
 import { createEditor, type MarkdownEditor } from './editor'
 import { applyTheme, getTheme, nextTheme, resolveTheme, THEMES } from './themes'
+import { applyAppIconForCurrentTheme, setAppIconShape, type AppIconShape } from './app-icon'
 import { fillFontSelect, fontById, printableStack } from './fonts'
 import { setupOnboarding } from './onboarding'
 import { setupSidebar } from './sidebar'
@@ -2482,6 +2483,8 @@ function setTheme(id: string): void {
   // The picker remembers the user's choice (including "system"), while the
   // editors need the concrete light/dark palette that was resolved.
   themeId = getTheme(id).id
+  // The Dock icon's gradients follow the palette that was just applied.
+  applyAppIconForCurrentTheme()
   codeEditor.setTheme(theme.kind)
   textEditor?.setTheme(theme.kind)
   syncThemeSelect()
@@ -5005,6 +5008,7 @@ async function init(): Promise<void> {
   }
   const savedTheme = res.theme ?? 'octarineDark'
   setTheme(savedTheme)
+  setAppIconShape(setting<AppIconShape>('appIconShape', 'rounded'))
   // "Follow macOS System" must follow live, not only at launch.
   window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener('change', () => {
     if (themeId === 'system') setTheme('system')

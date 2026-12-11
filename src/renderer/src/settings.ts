@@ -8,6 +8,7 @@
 // hundred-entry catalog and never refreshes one.
 // ---------------------------------------------------------------------------
 import { THEMES } from './themes'
+import { appIconDataUrl, setAppIconShape, type AppIconShape } from './app-icon'
 import { fillFontSelect, resolveFontId } from './fonts'
 import { iconEl, type IconName } from './icons'
 import {
@@ -76,6 +77,28 @@ export function setupSettings(opts: SettingsOpts): { show: () => void; close: ()
   const orbEnabledEl = document.getElementById('settings-orb-enabled') as HTMLInputElement | null
   const orbTimeEl = document.getElementById('settings-orb-time') as HTMLInputElement | null
   const orbGoalEl = document.getElementById('settings-orb-goal') as HTMLInputElement | null
+  const appIconShapeEl = document.getElementById('settings-app-icon-shape') as HTMLSelectElement | null
+  const appIconPreviewEl = document.getElementById('settings-app-icon-preview') as HTMLImageElement | null
+
+  function paintAppIconPreview(): void {
+    if (appIconPreviewEl) appIconPreviewEl.src = appIconDataUrl()
+  }
+  function currentShape(value: string): AppIconShape {
+    return value === 'circle' || value === 'square' ? value : 'rounded'
+  }
+  paintAppIconPreview()
+  appIconShapeEl?.addEventListener('change', () => {
+    const shape = currentShape(appIconShapeEl.value)
+    void window.api.setSettings('appIconShape', shape)
+    setAppIconShape(shape)
+    paintAppIconPreview()
+  })
+  void window.api.getSettings('appIconShape').then((value) => {
+    const shape = currentShape(typeof value === 'string' ? value : 'rounded')
+    if (appIconShapeEl) appIconShapeEl.value = shape
+    setAppIconShape(shape)
+    paintAppIconPreview()
+  })
 
   // Theme options
   for (const group of [
@@ -147,6 +170,7 @@ export function setupSettings(opts: SettingsOpts): { show: () => void; close: ()
         void window.api.setSettings('theme', theme.id)
         opts.onThemeChange(theme.id)
         paintPresets()
+        paintAppIconPreview()
       })
       presetHost.appendChild(card)
     }
@@ -647,6 +671,7 @@ export function setupSettings(opts: SettingsOpts): { show: () => void; close: ()
     void window.api.setSettings('theme', themeSelect.value)
     opts.onThemeChange(themeSelect.value)
     paintPresets()
+    paintAppIconPreview()
   })
 
   fontSelect.addEventListener('change', () => {
