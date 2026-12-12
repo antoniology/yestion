@@ -254,6 +254,25 @@ const api = {
   setSettingsMany: (patch: Record<string, unknown>): Promise<void> =>
     ipcRenderer.invoke('settings:setMany', patch),
   setAppIcon: (dataUrl: string): Promise<boolean> => ipcRenderer.invoke('app:icon', dataUrl),
+
+  calendarGet: (): Promise<unknown> => ipcRenderer.invoke('calendar:get'),
+  calendarAddTask: (payload: { start: string; end?: string; text: string }): Promise<unknown> =>
+    ipcRenderer.invoke('calendar:add-task', payload),
+  calendarAddDeadline: (payload: { date: string; text: string }): Promise<unknown> =>
+    ipcRenderer.invoke('calendar:add-deadline', payload),
+  calendarToggle: (payload: { kind: 'task' | 'deadline'; id: string; done: boolean }): Promise<unknown> =>
+    ipcRenderer.invoke('calendar:toggle', payload),
+  calendarDelete: (payload: { kind: 'task' | 'deadline'; id: string }): Promise<unknown> =>
+    ipcRenderer.invoke('calendar:delete', payload),
+  calendarAddReminder: (payload: { at: string; text: string }): Promise<unknown> =>
+    ipcRenderer.invoke('calendar:add-reminder', payload),
+  calendarDeleteReminder: (payload: { at: string; text: string }): Promise<unknown> =>
+    ipcRenderer.invoke('calendar:delete-reminder', payload),
+  onCalendarChanged: (cb: () => void): (() => void) => {
+    const listener = (): void => cb()
+    ipcRenderer.on('calendar:changed', listener)
+    return () => ipcRenderer.removeListener('calendar:changed', listener)
+  },
   onMenuAction: (callback: (action: string) => void): (() => void) => {
     const listener = (_e: Electron.IpcRendererEvent, action: string): void => callback(action)
     ipcRenderer.on('menu-action', listener)

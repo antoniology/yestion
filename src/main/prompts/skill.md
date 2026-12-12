@@ -268,6 +268,17 @@ and 2 blank scores `20×6 + 2×1.5 = 123 / 150`.
 - If the workspace tree is in **links** mode, add `[[Forces Quiz]]` to a page
   so the new paper appears in the sidebar.
 
+## Reminders & calendar
+- **Reminders** are the plain-markdown page `Reminders.md` at the workspace root.
+  Add one by appending a line (the app's Add reminder button writes the same form):
+  `- 2026-12-12 09:00 — Take your medicine`
+  Keep the leading dash, `YYYY-MM-DD`, 24-hour `HH:MM`, and an em dash (or hyphen) before the text.
+- **Dated tasks and deadlines** live in `.yestion/calendar.json` and are edited from the
+  app's Calendar tab (sidebar → Calendar). Treat that file as app state; don't hand-edit
+  it unless the user explicitly asks.
+- The app raises a notification at each reminder's time (or the next launch that day)
+  and a daily digest at 08:00 covering tasks in progress, deadlines and reminders.
+
 ## How to do the common jobs
 - **Create a page**: make the folder and write `index.md` with front matter —
   e.g. for a subpage of the page currently open, create it *inside that page's folder*.

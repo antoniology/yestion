@@ -794,6 +794,7 @@ function tabIconName(tab: TabInfo): IconName {
     if (tab.relPath.endsWith(':inbox')) return 'tray'
     if (tab.relPath.endsWith(':tasks')) return 'check'
     if (tab.relPath.endsWith(':media')) return 'image'
+    if (tab.relPath.endsWith(':calendar')) return 'calendar'
     return 'table'
   }
   if (tab.kind === 'pdf') return 'doc'
@@ -1965,6 +1966,58 @@ function refreshDailySurfaces(): void {
   }
 }
 
+// ---- reminders ------------------------------------------------------------
+const reminderModalEl = document.getElementById('reminder-modal') as HTMLElement
+const reminderDateEl = document.getElementById('reminder-date') as HTMLInputElement
+const reminderTimeEl = document.getElementById('reminder-time') as HTMLInputElement
+const reminderTextEl = document.getElementById('reminder-text') as HTMLInputElement
+
+function openReminderModal(): void {
+  const soon = new Date(Date.now() + 60 * 60 * 1000)
+  const date = `${soon.getFullYear()}-${String(soon.getMonth() + 1).padStart(2, '0')}-${String(soon.getDate()).padStart(2, '0')}`
+  reminderDateEl.value = date
+  reminderTimeEl.value = `${String(soon.getHours()).padStart(2, '0')}:00`
+  reminderTextEl.value = ''
+  reminderModalEl.hidden = false
+  window.setTimeout(() => reminderTextEl.focus(), 0)
+}
+
+function closeReminderModal(): void {
+  reminderModalEl.hidden = true
+}
+
+async function saveReminder(): Promise<void> {
+  const text = reminderTextEl.value.trim()
+  const date = reminderDateEl.value || todayKey()
+  const time = reminderTimeEl.value || '09:00'
+  if (!text) {
+    reminderTextEl.focus()
+    return
+  }
+  await window.api.calendarAddReminder({ at: `${date} ${time}`, text })
+  closeReminderModal()
+  notify('Reminder added')
+  const tab = tabs[activeTab]
+  if (tab && tabMode(tab) === 'calendar') void loadTabContent(tab)
+}
+
+document.getElementById('add-reminder-btn')?.addEventListener('click', openReminderModal)
+document.getElementById('reminder-close')?.addEventListener('click', closeReminderModal)
+document.getElementById('reminder-cancel')?.addEventListener('click', closeReminderModal)
+document.getElementById('reminder-save')?.addEventListener('click', () => void saveReminder())
+reminderModalEl?.addEventListener('mousedown', (e) => {
+  if (e.target === reminderModalEl) closeReminderModal()
+})
+reminderTextEl?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault()
+    void saveReminder()
+  }
+})
+document.getElementById('expand-calendar-btn')?.addEventListener('click', () => {
+  void openModeTab('calendar')
+})
+
 /** Open `Daily/YYYY-MM-DD.md`, creating it if it does not exist yet.
  *
  * The tab is shown first — from cache or an empty sheet — and the file write
@@ -2092,6 +2145,7 @@ const MODE_TITLES: Record<WorkspaceModeId, string> = {
   graph: 'Graph',
   inbox: 'Inbox',
   tasks: 'Tasks',
+  calendar: 'Calendar',
   media: 'Files & media'
 }
 
@@ -2116,6 +2170,8 @@ function tabMode(tab: TabInfo): WorkspaceModeId | null {
 
 function sidebarModeForMode(mode: WorkspaceModeId): SidebarMode {
   if (mode === 'recent' || mode === 'pending' || mode === 'exams' || mode === 'all') return 'views'
+  // The calendar is its own canvas but the sidebar stays on the notes tree.
+  if (mode === 'calendar') return 'notes'
   return mode
 }
 
@@ -5193,6 +5249,11 @@ async function init(): Promise<void> {
     togglePagePillMenu('page-more-menu')
   })
   registerFloatCloser(() => closePagePillMenus())
+  window.api.onCalendarChanged(() => {
+    const tab = tabs[activeTab]
+    if (tab && tabMode(tab) === 'calendar') void loadTabContent(tab)
+    calendarHandle?.refresh()
+  })
   document.getElementById('new-page-btn')?.addEventListener('click', () => void createNewPage(null))
   document.getElementById('empty-new-page')!.addEventListener('click', () => void createNewPage(null))
   document.getElementById('toggle-agent-btn')!.addEventListener('click', toggleAgentPanel)

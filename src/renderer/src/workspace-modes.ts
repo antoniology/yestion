@@ -11,9 +11,10 @@
 
 import { applyIcon, iconEl, type IconName } from './icons'
 import { localFileUrl } from './wysiwyg'
+import { formatDailyDate, isoWeekInfo, todayKey } from './calendar'
 
 export type WorkspaceViewId = 'recent' | 'pending' | 'exams' | 'all'
-export type WorkspaceModeId = WorkspaceViewId | 'graph' | 'inbox' | 'tasks' | 'media'
+export type WorkspaceModeId = WorkspaceViewId | 'graph' | 'inbox' | 'tasks' | 'media' | 'calendar'
 
 export interface ModeDeps {
   open: (relPath: string, kind: string) => void
@@ -85,6 +86,7 @@ function modeParts(mode: WorkspaceModeId): { title: string; sub: string; kind: s
   if (mode === 'inbox') return { title: 'Inbox', sub: 'Capture first, triage later. Backed by Inbox.md.', kind: 'Inbox' }
   if (mode === 'tasks') return { title: 'Tasks', sub: 'Every checkbox in the workspace, live from the source files.', kind: 'Tasks' }
   if (mode === 'media') return { title: 'Files & media', sub: 'Images, handwritten scans and PDFs in this workspace.', kind: 'Media' }
+  if (mode === 'calendar') return { title: 'Calendar', sub: 'Tasks, deadlines and reminders — backed by Reminders.md and .yestion/calendar.json.', kind: 'Calendar' }
   return { ...VIEW_TITLES[mode], kind: 'View' }
 }
 
@@ -784,6 +786,325 @@ async function renderMedia(host: HTMLElement, deps: ModeDeps, tab: 'media' | 'fi
 }
 
 // ---------------------------------------------------------------------------
+// Calendar — month grid, dated tasks, deadlines and reminders
+// ---------------------------------------------------------------------------
+
+interface CalTask {
+  id: string
+  start: string
+  end: string
+  text: string
+  done: boolean
+}
+interface CalDeadline {
+  id: string
+  date: string
+  text: string
+  done: boolean
+}
+interface CalReminder {
+  at: string
+  text: string
+}
+interface CalendarData {
+  tasks: CalTask[]
+  deadlines: CalDeadline[]
+  reminders: CalReminder[]
+}
+
+const CAL_MONTHS = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December'
+]
+const CAL_WEEKDAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
+
+function calKey(y: number, m: number, d: number): string {
+  return `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+}
+
+function calSpans(date: string, task: CalTask): boolean {
+  return date >= task.start && date <= task.end
+}
+
+async function renderCalendar(host: HTMLElement, deps: ModeDeps): Promise<string> {
+  let data = (await window.api.calendarGet()) as CalendarData
+  const now = new Date()
+  let viewYear = now.getFullYear()
+  let viewMonth = now.getMonth()
+  let selected = todayKey()
+  let form: 'task' | 'deadline' | 'reminder' | null = null
+
+  const total = (): number => data.tasks.length + data.deadlines.length + data.reminders.length
+
+  const apply = (next: unknown): void => {
+    data = next as CalendarData
+    paint()
+    deps.summary?.(String(total()))
+  }
+
+  const rowsFor = (date: string): { tasks: CalTask[]; deadlines: CalDeadline[]; reminders: CalReminder[] } => ({
+    tasks: data.tasks.filter((t) => calSpans(date, t)),
+    deadlines: data.deadlines.filter((d) => d.date === date),
+    reminders: data.reminders.filter((r) => r.at.startsWith(date))
+  })
+
+  const paint = (): void => {
+    host.replaceChildren()
+
+    // ---- toolbar ----
+    const bar = el('div', 'wm-cal-bar')
+    const nav = el('div', 'wm-cal-nav')
+    const prev = el('button', 'wm-btn wm-cal-arrow')
+    prev.type = 'button'
+    prev.textContent = '‹'
+    prev.title = 'Previous month'
+    prev.addEventListener('click', () => {
+      viewMonth--
+      if (viewMonth < 0) {
+        viewMonth = 11
+        viewYear--
+      }
+      paint()
+    })
+    const next = el('button', 'wm-btn wm-cal-arrow')
+    next.type = 'button'
+    next.textContent = '›'
+    next.title = 'Next month'
+    next.addEventListener('click', () => {
+      viewMonth++
+      if (viewMonth > 11) {
+        viewMonth = 0
+        viewYear++
+      }
+      paint()
+    })
+    const label = el('span', 'wm-cal-month')
+    label.textContent = `${CAL_MONTHS[viewMonth]} ${viewYear}`
+    nav.append(prev, label, next)
+    const todayBtn = el('button', 'wm-btn')
+    todayBtn.type = 'button'
+    todayBtn.textContent = 'Today'
+    todayBtn.addEventListener('click', () => {
+      const d = new Date()
+      viewYear = d.getFullYear()
+      viewMonth = d.getMonth()
+      selected = todayKey()
+      form = null
+      paint()
+    })
+    bar.append(nav, todayBtn)
+    const spacer = el('span', 'wm-cal-spacer')
+    bar.appendChild(spacer)
+    for (const [kind, text, title] of [
+      ['task', 'Add task', 'A task on one day or a range of days'],
+      ['deadline', 'Add deadline', 'A deadline on one day'],
+      ['reminder', 'Add reminder', 'A timed notification (stored in Reminders.md)']
+    ] as const) {
+      const b = el('button', 'wm-btn wm-btn-accent')
+      b.type = 'button'
+      b.textContent = text
+      b.title = title
+      b.addEventListener('click', () => {
+        selected = selected || todayKey()
+        form = kind
+        paint()
+      })
+      bar.appendChild(b)
+    }
+    host.appendChild(bar)
+
+    // ---- month grid ----
+    const grid = el('div', 'wm-cal-grid')
+    const wnHead = el('span', 'wm-cal-wn wm-cal-weekday')
+    wnHead.textContent = 'WN'
+    grid.appendChild(wnHead)
+    for (const wd of CAL_WEEKDAYS) {
+      const cell = el('span', 'wm-cal-weekday')
+      cell.textContent = wd
+      grid.appendChild(cell)
+    }
+    const first = new Date(viewYear, viewMonth, 1)
+    const offset = (first.getDay() + 6) % 7
+    const start = new Date(viewYear, viewMonth, 1 - offset)
+    for (let row = 0; row < 6; row++) {
+      const rowStart = new Date(start.getFullYear(), start.getMonth(), start.getDate() + row * 7)
+      const wn = el('span', 'wm-cal-wn')
+      wn.textContent = String(isoWeekInfo(rowStart).week)
+      grid.appendChild(wn)
+      for (let i = 0; i < 7; i++) {
+        const d = new Date(rowStart.getFullYear(), rowStart.getMonth(), rowStart.getDate() + i)
+        const key = calKey(d.getFullYear(), d.getMonth(), d.getDate())
+        const btn = el('button', 'wm-cal-day')
+        btn.type = 'button'
+        if (d.getMonth() !== viewMonth) btn.classList.add('is-outside')
+        if (key === todayKey()) btn.classList.add('is-today')
+        if (key === selected) btn.classList.add('is-selected')
+        const num = el('span', 'wm-cal-num')
+        num.textContent = String(d.getDate())
+        btn.appendChild(num)
+        const marks = rowsFor(key)
+        if (marks.tasks.length || marks.deadlines.length || marks.reminders.length) {
+          const dots = el('span', 'wm-cal-marks')
+          if (marks.tasks.length) dots.appendChild(el('i', 'wm-cal-mark is-task'))
+          if (marks.deadlines.length) dots.appendChild(el('i', 'wm-cal-mark is-deadline'))
+          if (marks.reminders.length) dots.appendChild(el('i', 'wm-cal-mark is-reminder'))
+          btn.appendChild(dots)
+        }
+        btn.title = formatDailyDate(key)
+        btn.addEventListener('click', () => {
+          selected = key
+          form = null
+          paint()
+        })
+        grid.appendChild(btn)
+      }
+    }
+    host.appendChild(grid)
+
+    // ---- selected day ----
+    const panel = el('section', 'wm-cal-panel')
+    const head = el('div', 'wm-cal-panel-head')
+    head.textContent = formatDailyDate(selected)
+    panel.appendChild(head)
+
+    const addRow = (kind: 'task' | 'deadline' | 'reminder', text: string, meta: string, done: boolean | null, key: string): void => {
+      const row = el('div', 'wm-cal-row' + (done ? ' is-done' : ''))
+      if (done !== null) {
+        const check = el('button', 'wm-cal-check' + (done ? ' is-checked' : ''))
+        check.type = 'button'
+        check.title = done ? 'Mark open' : 'Mark done'
+        check.addEventListener('click', () => {
+          void (window.api.calendarToggle({ kind: kind as 'task' | 'deadline', id: key, done: !done }) as Promise<unknown>).then(apply)
+        })
+        row.appendChild(check)
+      } else {
+        row.appendChild(el('span', 'wm-cal-check is-reminder'))
+      }
+      const body = el('span', 'wm-cal-row-body')
+      const label = el('span', 'wm-cal-row-text')
+      label.textContent = text
+      body.appendChild(label)
+      if (meta) {
+        const m = el('span', 'wm-cal-row-meta')
+        m.textContent = meta
+        body.appendChild(m)
+      }
+      row.appendChild(body)
+      const del = el('button', 'wm-cal-del')
+      del.type = 'button'
+      del.textContent = '✕'
+      del.title = 'Delete'
+      del.addEventListener('click', () => {
+        const req =
+          kind === 'reminder'
+            ? window.api.calendarDeleteReminder({ at: key, text })
+            : window.api.calendarDelete({ kind, id: key })
+        void (req as Promise<unknown>).then(apply)
+      })
+      row.appendChild(del)
+      panel.appendChild(row)
+    }
+
+    const day = rowsFor(selected)
+    for (const task of day.tasks) {
+      const range = task.start === task.end ? '' : `${formatDailyDate(task.start)} – ${formatDailyDate(task.end)}`
+      addRow('task', task.text, range, task.done, task.id)
+    }
+    for (const deadline of day.deadlines) addRow('deadline', deadline.text, 'Deadline', deadline.done, deadline.id)
+    for (const reminder of day.reminders) addRow('reminder', reminder.text, reminder.at.slice(11), null, reminder.at)
+    if (!day.tasks.length && !day.deadlines.length && !day.reminders.length) {
+      panel.appendChild(emptyState('Nothing on this day', 'Add a task, a deadline or a reminder above.'))
+    }
+    host.appendChild(panel)
+
+    // ---- inline add form ----
+    if (!form) return
+    const kind = form
+    const formEl = el('form', 'wm-cal-form')
+    const title = el('div', 'wm-cal-form-title')
+    title.textContent =
+      kind === 'task' ? 'New task' : kind === 'deadline' ? 'New deadline' : 'New reminder'
+    formEl.appendChild(title)
+    const textInput = el('input', 'wm-cal-input')
+    textInput.type = 'text'
+    textInput.placeholder = kind === 'reminder' ? 'Remind me to…' : 'What is it?'
+    textInput.required = true
+    formEl.appendChild(textInput)
+
+    const row = el('div', 'wm-cal-form-row')
+    const startLabel = el('label', 'wm-cal-field')
+    startLabel.textContent = kind === 'reminder' ? 'Date' : 'Starts'
+    const startInput = el('input', 'wm-cal-input')
+    startInput.type = 'date'
+    startInput.value = selected
+    startInput.required = true
+    startLabel.appendChild(startInput)
+    row.appendChild(startLabel)
+
+    let endInput: HTMLInputElement | null = null
+    let timeInput: HTMLInputElement | null = null
+    if (kind === 'task') {
+      const endLabel = el('label', 'wm-cal-field')
+      endLabel.textContent = 'Ends'
+      endInput = el('input', 'wm-cal-input')
+      endInput.type = 'date'
+      endInput.value = selected
+      endLabel.appendChild(endInput)
+      row.appendChild(endLabel)
+    }
+    if (kind === 'reminder') {
+      const timeLabel = el('label', 'wm-cal-field')
+      timeLabel.textContent = 'Time'
+      timeInput = el('input', 'wm-cal-input')
+      timeInput.type = 'time'
+      timeInput.value = '09:00'
+      timeInput.required = true
+      timeLabel.appendChild(timeInput)
+      row.appendChild(timeLabel)
+    }
+    formEl.appendChild(row)
+
+    const actions = el('div', 'wm-cal-form-actions')
+    const cancel = el('button', 'wm-btn')
+    cancel.type = 'button'
+    cancel.textContent = 'Cancel'
+    cancel.addEventListener('click', () => {
+      form = null
+      paint()
+    })
+    const save = el('button', 'wm-btn wm-btn-accent')
+    save.type = 'submit'
+    save.textContent = 'Add'
+    actions.append(cancel, save)
+    formEl.appendChild(actions)
+
+    formEl.addEventListener('submit', (e) => {
+      e.preventDefault()
+      const text = textInput.value.trim()
+      if (!text) return
+      const start = startInput.value || selected
+      const req =
+        kind === 'task'
+          ? window.api.calendarAddTask({ start, end: endInput?.value || start, text })
+          : kind === 'deadline'
+            ? window.api.calendarAddDeadline({ date: start, text })
+            : window.api.calendarAddReminder({ at: `${start} ${timeInput?.value || '09:00'}`, text })
+      form = null
+      void (req as Promise<unknown>).then((next) => {
+        selected = start
+        apply(next)
+      })
+    })
+    host.appendChild(formEl)
+    window.setTimeout(() => textInput.focus(), 0)
+  }
+
+  paint()
+  deps.summary?.(String(total()))
+  return String(total())
+}
+
+// ---------------------------------------------------------------------------
 // Entry point
 // ---------------------------------------------------------------------------
 
@@ -814,6 +1135,7 @@ export async function renderWorkspaceMode(
     if (mode === 'inbox') return await renderInbox(host, deps)
     if (mode === 'tasks') return await renderTasks(host, deps)
     if (mode === 'media') return await renderMedia(host, deps)
+    if (mode === 'calendar') return await renderCalendar(host, deps)
     return await renderView(host, mode, deps)
   } catch (err) {
     console.error('[yestion] workspace mode failed', err)

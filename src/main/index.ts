@@ -64,6 +64,17 @@ import {
   serializePageFile
 } from './workspace'
 import { logLine } from './log'
+import {
+  readCalendar,
+  addTask,
+  addDeadline,
+  toggleCalendarItem,
+  deleteCalendarItem,
+  addReminder,
+  deleteReminder,
+  startCalendarNotifications,
+  stopCalendarNotifications
+} from './calendar-store'
 // Type-only: the shape the renderer sends for a print job. Erased at compile
 // time, so the preload's contextBridge code never reaches the main bundle.
 import type { PagePrintPayload } from '../preload/index'
@@ -1607,8 +1618,64 @@ function registerOrbHandlers(): void {
   })
 }
 
+function registerCalendarHandlers(): void {
+  const root = (): string | null => (currentVault() ? null : getWorkspace())
+  const changed = (): void => {
+    mainWindow?.webContents.send('calendar:changed')
+  }
+  const empty = { tasks: [], deadlines: [], reminders: [] }
+  ipcMain.handle('calendar:get', async () => {
+    const r = root()
+    return r ? readCalendar(r) : empty
+  })
+  ipcMain.handle('calendar:add-task', async (_e, payload: { start: string; end?: string; text: string }) => {
+    const r = root()
+    if (!r) return empty
+    const next = await addTask(r, payload)
+    changed()
+    return next
+  })
+  ipcMain.handle('calendar:add-deadline', async (_e, payload: { date: string; text: string }) => {
+    const r = root()
+    if (!r) return empty
+    const next = await addDeadline(r, payload)
+    changed()
+    return next
+  })
+  ipcMain.handle('calendar:toggle', async (_e, payload: { kind: 'task' | 'deadline'; id: string; done: boolean }) => {
+    const r = root()
+    if (!r) return empty
+    const next = await toggleCalendarItem(r, payload)
+    changed()
+    return next
+  })
+  ipcMain.handle('calendar:delete', async (_e, payload: { kind: 'task' | 'deadline'; id: string }) => {
+    const r = root()
+    if (!r) return empty
+    const next = await deleteCalendarItem(r, payload)
+    changed()
+    return next
+  })
+  ipcMain.handle('calendar:add-reminder', async (_e, payload: { at: string; text: string }) => {
+    const r = root()
+    if (!r) return empty
+    const next = await addReminder(r, payload)
+    changed()
+    return next
+  })
+  ipcMain.handle('calendar:delete-reminder', async (_e, payload: { at: string; text: string }) => {
+    const r = root()
+    if (!r) return empty
+    const next = await deleteReminder(r, payload)
+    changed()
+    return next
+  })
+  startCalendarNotifications(getWorkspace, () => Boolean(currentVault()))
+}
+
 app.on('before-quit', (event) => {
   stopOrbScheduler()
+  stopCalendarNotifications()
   if (!currentVault()) return
   event.preventDefault()
   void closeVaultSession().finally(() => {
@@ -1626,6 +1693,7 @@ app.whenReady().then(() => {
   registerWorkspaceHandlers()
   registerAgentHandlers()
   registerOrbHandlers()
+  registerCalendarHandlers()
   buildAppMenu(async () => {
     mainWindow = await createWindow()
   }, async (cmd: string) => {

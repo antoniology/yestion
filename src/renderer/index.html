@@ -182,6 +182,16 @@
           </div>
         </div>
         <div class="sidebar-calendar">
+          <div class="cal-actions">
+            <button id="add-reminder-btn" class="cal-action-btn" title="Add a reminder">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.2"/><path d="M12 7.8V12l2.8 1.8"/></svg>
+              Reminder
+            </button>
+            <button id="expand-calendar-btn" class="cal-action-btn" title="Open the calendar">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.6" y="5.2" width="16.8" height="15.2" rx="2.2"/><path d="M3.6 9.6h16.8"/><path d="M8 3.6v3.2"/><path d="M16 3.6v3.2"/></svg>
+              Calendar
+            </button>
+          </div>
           <div id="mini-calendar" class="mini-calendar"></div>
         </div>
       </aside>
@@ -822,6 +832,35 @@
             <button id="settings-save" class="btn primary">Save</button>
           </footer>
         </section>
+      </div>
+    </div>
+
+    <!-- Add reminder -->
+    <div id="reminder-modal" class="modal-backdrop" hidden>
+      <div class="modal reminder-modal">
+        <div class="modal-head">
+          <h2>New reminder</h2>
+          <button id="reminder-close" class="btn small">Close</button>
+        </div>
+        <div class="settings-group">
+          <div class="settings-row">
+            <label for="reminder-date">Date</label>
+            <input id="reminder-date" type="date" class="modal-input" />
+          </div>
+          <div class="settings-row">
+            <label for="reminder-time">Time</label>
+            <input id="reminder-time" type="time" class="modal-input" />
+          </div>
+          <div class="settings-row">
+            <label for="reminder-text">Reminder</label>
+            <input id="reminder-text" type="text" class="modal-input" placeholder="Take your medicine" />
+          </div>
+          <p class="muted small">Stored as a line in <code>Reminders.md</code>; the agent can add lines there too.</p>
+        </div>
+        <footer class="modal-footer">
+          <button id="reminder-cancel" class="btn">Cancel</button>
+          <button id="reminder-save" class="btn primary">Add reminder</button>
+        </footer>
       </div>
     </div>
 

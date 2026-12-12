@@ -221,6 +221,14 @@ export interface Api {
   setSettings: (key: string, value: unknown) => Promise<void>
   setSettingsMany: (patch: Record<string, unknown>) => Promise<void>
   setAppIcon: (dataUrl: string) => Promise<boolean>
+  calendarGet: () => Promise<unknown>
+  calendarAddTask: (payload: { start: string; end?: string; text: string }) => Promise<unknown>
+  calendarAddDeadline: (payload: { date: string; text: string }) => Promise<unknown>
+  calendarToggle: (payload: { kind: 'task' | 'deadline'; id: string; done: boolean }) => Promise<unknown>
+  calendarDelete: (payload: { kind: 'task' | 'deadline'; id: string }) => Promise<unknown>
+  calendarAddReminder: (payload: { at: string; text: string }) => Promise<unknown>
+  calendarDeleteReminder: (payload: { at: string; text: string }) => Promise<unknown>
+  onCalendarChanged: (cb: () => void) => () => void
   onMenuAction: (callback: (action: string) => void) => () => void
   onPageMoved: (
     fn: (moves: { from: string; to: string; fromDir?: string; toDir?: string }[]) => void
