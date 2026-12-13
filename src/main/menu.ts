@@ -45,6 +45,7 @@ export function buildAppMenu(_onNewWindow: () => void, onCommand: (cmd: string) 
         { label: 'Reveal Page in Finder', accelerator: 'CmdOrCtrl+Shift+R', click: () => onCommand('reveal-page') },
         { type: 'separator' },
         { label: 'Save Now', accelerator: 'CmdOrCtrl+S', click: () => onCommand('save') },
+        { label: 'Print…', accelerator: 'CmdOrCtrl+P', click: () => onCommand('print') },
         { type: 'separator' },
         isMac ? { role: 'close' } : { role: 'quit' }
       ]

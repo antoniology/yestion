@@ -2771,6 +2771,22 @@ async function exportPageToPdf(): Promise<void> {
   window.setTimeout(() => setSaveStatus(''), 4000)
 }
 
+/** Render the page through the print host, then open the system print dialog. */
+async function printPage(): Promise<void> {
+  if (!currentPage) return
+  closeExportMenu()
+  setSaveStatus('Opening print dialog…', 'pending')
+  try {
+    await window.api.printPage({ ...printPayload(getActiveBody()), title: currentPage.title, relPath: currentPage.relPath })
+    setSaveStatus('Print dialog closed', 'ok')
+    logLine('info', `print: dialog closed, margins=${exportMargin}`)
+  } catch (err) {
+    setSaveStatus('Print failed', 'error')
+    console.error(err)
+  }
+  window.setTimeout(() => setSaveStatus(''), 4000)
+}
+
 let treeRefreshTimer: number | null = null
 function queueTreeRefresh(): void {
   if (treeRefreshTimer !== null) window.clearTimeout(treeRefreshTimer)
@@ -2965,6 +2981,9 @@ window.api.onMenuAction((action) => {
       break
     case 'new-tab':
       void newTab()
+      break
+    case 'print':
+      void printPage()
       break
     case 'close-tab':
       closeTab(activeTab)
@@ -5282,6 +5301,7 @@ async function init(): Promise<void> {
     applyPageDisplay()
   })
   document.getElementById('export-run')!.addEventListener('click', () => void exportPageToPdf())
+  document.getElementById('print-run')?.addEventListener('click', () => void printPage())
 
   // ---- page display options ----
   const pageViewMenu = document.getElementById('page-view-menu') as HTMLElement

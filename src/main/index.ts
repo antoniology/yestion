@@ -504,6 +504,44 @@ function registerWorkspaceHandlers(): void {
     }
   }
 
+  // Print the same laid-out page the preview/export use, then hand it to the
+  // system print dialog. Nothing in the visible window is rearranged.
+  ipcMain.handle('page:print', async (_event, payload: PagePrintPayload) => {
+    const host = await getPrintHost()
+    const marginIn = payload.margins === 'thin' ? 0.28 : payload.margins === 'wide' ? 0.95 : 0.55
+    await host.webContents.executeJavaScript(
+      `window.__yestionPrint(${JSON.stringify(JSON.stringify(payload))})`
+    )
+    // webContents.print margins are pixels; printToPDF takes inches.
+    const px = Math.round(marginIn * 96)
+    // A hidden window's print panel can open behind the app. Show the paper
+    // window for the duration of the dialog, then put it away again — this is
+    // the "render a preview, then print it" step made visible.
+    const wasVisible = host.isVisible()
+    host.setTitle(`Print — ${payload.title || 'page'}`)
+    if (!wasVisible) {
+      host.show()
+      host.focus()
+    }
+    try {
+      await new Promise<void>((resolve) => {
+        host.webContents.print(
+          {
+            silent: false,
+            printBackground: true,
+            pageSize: 'A4',
+            margins: { marginType: 'custom', top: px, bottom: px, left: px, right: px }
+          },
+          () => resolve()
+        )
+      })
+    } finally {
+      if (!wasVisible && !host.isDestroyed()) host.hide()
+    }
+    void logLine('print: dialog closed', 'info')
+    return true
+  })
+
   // Same print path as the export, but returns the bytes — used by the live PDF
   // preview so what you see is the real pagination, not an approximation.
   ipcMain.handle('page:print-pdf', async (_event, payload: PagePrintPayload) => {

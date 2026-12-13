@@ -255,6 +255,7 @@ const api = {
     ipcRenderer.invoke('settings:setMany', patch),
   setAppIcon: (dataUrl: string): Promise<boolean> => ipcRenderer.invoke('app:icon', dataUrl),
 
+  printPage: (payload: Record<string, unknown>): Promise<boolean> => ipcRenderer.invoke('page:print', payload),
   calendarGet: (): Promise<unknown> => ipcRenderer.invoke('calendar:get'),
   calendarAddTask: (payload: { start: string; end?: string; text: string }): Promise<unknown> =>
     ipcRenderer.invoke('calendar:add-task', payload),
