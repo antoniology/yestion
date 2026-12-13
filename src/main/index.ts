@@ -504,42 +504,51 @@ function registerWorkspaceHandlers(): void {
     }
   }
 
-  // Print the same laid-out page the preview/export use, then hand it to the
-  // system print dialog. Nothing in the visible window is rearranged.
+  // Print by exporting the page to a temporary PDF first, then sending that
+  // PDF to the system dialog. Printing the HTML host directly ignored the
+  // custom margins on macOS (content reached the paper edge); the PDF carries
+  // its margins in the page itself, so the dialog previews — and prints — the
+  // same sheet the export and the live preview show.
   ipcMain.handle('page:print', async (_event, payload: PagePrintPayload) => {
-    const host = await getPrintHost()
-    const marginIn = payload.margins === 'thin' ? 0.28 : payload.margins === 'wide' ? 0.95 : 0.55
-    await host.webContents.executeJavaScript(
-      `window.__yestionPrint(${JSON.stringify(JSON.stringify(payload))})`
-    )
-    // webContents.print margins are pixels; printToPDF takes inches.
-    const px = Math.round(marginIn * 96)
-    // A hidden window's print panel can open behind the app. Show the paper
-    // window for the duration of the dialog, then put it away again — this is
-    // the "render a preview, then print it" step made visible.
-    const wasVisible = host.isVisible()
-    host.setTitle(`Print — ${payload.title || 'page'}`)
-    if (!wasVisible) {
-      host.show()
-      host.focus()
-    }
+    const { data } = await renderPagePdf(payload)
+    const dir = join(app.getPath('temp'), 'Yestion Print')
+    await fsMkdir(dir, { recursive: true })
+    const clean = (payload.title || 'page').replace(/[/\\:*?"<>|]/g, '-').trim() || 'page'
+    const filePath = join(dir, `${clean}.pdf`)
+    await fsp(filePath, data)
+
+    const win = new BrowserWindow({
+      width: 920,
+      height: 1180,
+      show: true,
+      title: `Print — ${payload.title || 'page'}`,
+      backgroundColor: '#ffffff',
+      webPreferences: { plugins: true, sandbox: false, contextIsolation: true }
+    })
+    let ok = false
+    let reason = ''
     try {
-      await new Promise<void>((resolve) => {
-        host.webContents.print(
-          {
-            silent: false,
-            printBackground: true,
-            pageSize: 'A4',
-            margins: { marginType: 'custom', top: px, bottom: px, left: px, right: px }
-          },
-          () => resolve()
+      await win.loadFile(filePath)
+      // The PDF viewer lays out asynchronously; printing before it is ready
+      // produced a blank job.
+      await new Promise((r) => setTimeout(r, 1500))
+      ;[ok, reason] = await new Promise<[boolean, string]>((resolve) => {
+        win.webContents.print({ silent: false, printBackground: true }, (success, failureReason) =>
+          resolve([success, failureReason])
         )
       })
+    } catch (err) {
+      reason = String((err as Error)?.message ?? err)
     } finally {
-      if (!wasVisible && !host.isDestroyed()) host.hide()
+      if (!win.isDestroyed()) win.close()
     }
-    void logLine('print: dialog closed', 'info')
-    return true
+    // If the PDF viewer could not print (as opposed to the user cancelling),
+    // open the temp PDF so printing is still one keystroke away in Preview.
+    if (!ok && !/cancel/i.test(reason)) {
+      await shell.openPath(filePath)
+    }
+    void logLine(`print: ${ok ? 'sent' : reason || 'cancelled'} (${filePath})`, ok ? 'info' : 'warn')
+    return { ok, reason, path: filePath }
   })
 
   // Same print path as the export, but returns the bytes — used by the live PDF

@@ -2775,11 +2775,22 @@ async function exportPageToPdf(): Promise<void> {
 async function printPage(): Promise<void> {
   if (!currentPage) return
   closeExportMenu()
-  setSaveStatus('Opening print dialog…', 'pending')
+  setSaveStatus('Rendering for print…', 'pending')
   try {
-    await window.api.printPage({ ...printPayload(getActiveBody()), title: currentPage.title, relPath: currentPage.relPath })
-    setSaveStatus('Print dialog closed', 'ok')
-    logLine('info', `print: dialog closed, margins=${exportMargin}`)
+    const res = await window.api.printPage({
+      ...printPayload(getActiveBody()),
+      title: currentPage.title,
+      relPath: currentPage.relPath
+    })
+    if (res.ok) {
+      setSaveStatus('Print job sent', 'ok')
+      logLine('info', `print: sent from ${res.path}`)
+    } else if (/cancel/i.test(res.reason)) {
+      setSaveStatus('Print canceled', 'ok')
+    } else {
+      setSaveStatus('Print failed — PDF kept in temp', 'error')
+      logLine('warn', `print failed: ${res.reason} (${res.path})`)
+    }
   } catch (err) {
     setSaveStatus('Print failed', 'error')
     console.error(err)

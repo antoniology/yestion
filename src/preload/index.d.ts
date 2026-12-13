@@ -221,7 +221,7 @@ export interface Api {
   setSettings: (key: string, value: unknown) => Promise<void>
   setSettingsMany: (patch: Record<string, unknown>) => Promise<void>
   setAppIcon: (dataUrl: string) => Promise<boolean>
-  printPage: (payload: Record<string, unknown>) => Promise<boolean>
+  printPage: (payload: Record<string, unknown>) => Promise<{ ok: boolean; reason: string; path: string }>
   calendarGet: () => Promise<unknown>
   calendarAddTask: (payload: { start: string; end?: string; text: string }) => Promise<unknown>
   calendarAddDeadline: (payload: { date: string; text: string }) => Promise<unknown>
