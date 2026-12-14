@@ -10644,6 +10644,11 @@ body {
 .markdown-body table[data-shading='headerDark'] th {
   background: color-mix(in srgb, var(--text) 13%, transparent);
 }
+/* "Darker top row" also carries light stripes: header dark, body row 1 clear,
+   body row 2 light, body row 3 clear, … (rows 3, 5, 7 in table-row terms). */
+.markdown-body table[data-shading='headerDark'] tbody tr:nth-child(2n + 3) td {
+  background: color-mix(in srgb, var(--text) 4.5%, transparent);
+}
 
 .markdown-body table[data-shading='striped'] tbody tr:nth-child(even) td {
   background: color-mix(in srgb, var(--text) 4.5%, transparent);
