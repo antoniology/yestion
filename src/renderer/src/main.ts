@@ -3675,6 +3675,9 @@ function openPrintPreview(): void {
   // The pane starts empty, so whatever the token says about the last render no
   // longer describes what's on screen.
   printPreviewToken = null
+  // If a page was being edited in the split pane, save it before the preview
+  // takes the pane over.
+  flushSplitSnapshot()
   splitOpen = true
   splitRightEl.hidden = false
   splitResizerEl.hidden = false
@@ -3824,7 +3827,6 @@ let splitLoading = false
 let splitDirty = false
 let splitSaveTimer: number | null = null
 let splitSaving = false
-let splitSaveQueued = false
 
 const splitRightEl = document.getElementById('split-right') as HTMLElement
 const splitBodyEl = document.getElementById('split-body') as HTMLElement
@@ -3880,55 +3882,77 @@ function scheduleSplitSave(): void {
   if (splitSaveTimer !== null) window.clearTimeout(splitSaveTimer)
   splitSaveTimer = window.setTimeout(() => {
     splitSaveTimer = null
-    void saveSplitNow()
+    flushSplitSnapshot()
   }, 1200)
 }
 
-async function saveSplitNow(): Promise<void> {
-  if (!splitRel || splitKind !== 'page' || !splitEditor) return
-  // A write is already running: remember that another is owed and let the
-  // in-flight one trigger it, instead of dropping this one.
-  if (splitSaving) {
-    splitSaveQueued = true
-    return
-  }
-  splitSaving = true
-  let retry = false
-  try {
-    const body = splitEditor.getMarkdown()
-    const ok = await window.api.wsSave({
-      relPath: splitRel,
-      title: splitPageTitle || splitTitle,
-      icon: splitPageIcon,
-      body
-    })
-    if (ok) {
-      splitDirty = false
-      setSplitStatus(
-        'Saved ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      )
-    } else {
-      retry = true
-      setSplitStatus('Save failed — retrying', 'error')
-    }
-  } catch (err) {
-    console.error('[yestion] split save failed:', err)
-    retry = true
-    setSplitStatus('Save failed — retrying', 'error')
-  } finally {
-    splitSaving = false
-  }
-  if (retry) {
-    window.setTimeout(() => void saveSplitNow(), 5000)
-    return
-  }
-  // Edits that arrived during the write, or a save deferred behind it, coalesce
-  // into one follow-up.
-  if (splitSaveQueued || splitDirty) {
-    splitSaveQueued = false
-    void saveSplitNow()
+interface SplitSnapshot {
+  rel: string
+  title: string
+  icon: string
+  body: string
+}
+
+/** The split page + its current markdown, captured synchronously. */
+function snapshotSplit(): SplitSnapshot | null {
+  if (!splitRel || splitKind !== 'page' || !splitEditor) return null
+  return {
+    rel: splitRel,
+    title: splitPageTitle || splitTitle,
+    icon: splitPageIcon,
+    body: splitEditor.getMarkdown()
   }
 }
+
+/** A snapshot captured during an in-flight write; written next, and carrying
+ *  its own target so closing/switching the pane cannot retarget it. */
+let queuedSplitSnapshot: SplitSnapshot | null = null
+
+async function writeSplitSnapshot(snap: SplitSnapshot): Promise<void> {
+  splitSaving = true
+  let ok = false
+  try {
+    ok = await window.api.wsSave({
+      relPath: snap.rel,
+      title: snap.title,
+      icon: snap.icon,
+      body: snap.body
+    })
+  } catch (err) {
+    console.error('[yestion] split save failed:', err)
+  }
+  splitSaving = false
+  if (!ok) {
+    setSplitStatus('Save failed — retrying', 'error')
+    window.setTimeout(() => void writeSplitSnapshot(snap), 5000)
+    return
+  }
+  setSplitStatus('Saved ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))
+  const next = queuedSplitSnapshot
+  queuedSplitSnapshot = null
+  if (next) void writeSplitSnapshot(next)
+}
+
+/** Save pending split edits now. The snapshot is taken synchronously, so the
+ *  caller may immediately clear splitRel / close the pane without losing the
+ *  write (this was how closing split dropped edits). */
+function flushSplitSnapshot(): void {
+  if (splitSaveTimer !== null) {
+    window.clearTimeout(splitSaveTimer)
+    splitSaveTimer = null
+  }
+  if (!splitDirty) return
+  const snap = snapshotSplit()
+  splitDirty = false
+  if (!snap) return
+  setSplitStatus('Saving…', 'pending')
+  if (splitSaving) {
+    queuedSplitSnapshot = snap
+    return
+  }
+  void writeSplitSnapshot(snap)
+}
+
 
 function splitDirRel(): string | undefined {
   const rel = splitRel ?? ''
@@ -3995,13 +4019,7 @@ function clearSplitBody(): void {
 }
 
 function closeSplit(): void {
-  if (splitDirty) {
-    if (splitSaveTimer !== null) {
-      window.clearTimeout(splitSaveTimer)
-      splitSaveTimer = null
-    }
-    void saveSplitNow()
-  }
+  flushSplitSnapshot()
   splitOpen = false
   splitRel = null
   splitTitle = ''
@@ -4023,14 +4041,10 @@ async function setSplitTarget(rel: string, kind: string, title?: string): Promis
   // Picking something else in that pane means leaving the print preview.
   printPreviewOn = false
   splitBodyEl.classList.remove('print-preview')
-  // Leaving the current split page: make sure its edits are on disk.
-  if (splitDirty) {
-    if (splitSaveTimer !== null) {
-      window.clearTimeout(splitSaveTimer)
-      splitSaveTimer = null
-    }
-    await saveSplitNow()
-  }
+  // Leaving the current split page: capture and save its edits before the
+  // target changes (the snapshot carries its own path, so it cannot be
+  // retargeted to the incoming page).
+  flushSplitSnapshot()
   await refreshSplitRoot()
   // Read the page BEFORE rebinding splitRel: while the old page is still the
   // target, a stray save (debounce timer, blur) can't write the old body to the
