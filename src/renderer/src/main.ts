@@ -659,7 +659,16 @@ async function openPageByRel(relPath: string, opts: { tab?: boolean } = {}): Pro
   editorMount.hidden = false
   ;(document.querySelector('.page-scroll') as HTMLElement).classList.remove('split-view')
   const rememberedState = editorStateMemory.get(page.relPath)
-  if (rememberedState && viewMode === 'rich') {
+  // Only reuse a remembered editor state if it is the same document that is
+  // on disk now. A state captured under the wrong path (tab churn / undo) must
+  // never replace this page's content — saving it would overwrite the page.
+  const stateMatchesDisk =
+    !!rememberedState && rememberedState.markdown.trimEnd() === page.body.trimEnd()
+  if (rememberedState && !stateMatchesDisk) {
+    editorStateMemory.delete(page.relPath)
+    selectionMemory.delete(page.relPath)
+  }
+  if (rememberedState && stateMatchesDisk && viewMode === 'rich') {
     programmatic = true
     try {
       richEditor.setState(rememberedState.state)

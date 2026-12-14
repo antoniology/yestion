@@ -6,6 +6,7 @@ import {
   access as fsAccess,
   appendFile,
   mkdir as fsMkdir,
+  readdir as fsReaddir,
   unlink as fsUnlink
 } from 'node:fs/promises'
 import { watch as fsWatch, readFileSync } from 'node:fs'
@@ -996,6 +997,24 @@ function registerWorkspaceHandlers(): void {
       beforeBody = parsePageFile(await fsReadFile(abs, 'utf-8'), '').body
     } catch {
       /* new page */
+    }
+    // Keep the previous bytes before the app overwrites a page. A wrong-page
+    // save or an accidental clear used to be unrecoverable; now every change
+    // leaves the prior version under .yestion/history/ (newest 30 kept).
+    if (beforeBody) {
+      try {
+        const historyDir = join(root, '.yestion', 'history', payload.relPath.replace(/[\\/]/g, '__'))
+        await fsMkdir(historyDir, { recursive: true })
+        const oldRaw = await fsReadFile(abs, 'utf-8')
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+        await fsp(join(historyDir, `${stamp}.md`), oldRaw)
+        const files = (await fsReaddir(historyDir)).filter((f) => f.endsWith('.md')).sort()
+        for (const old of files.slice(0, Math.max(0, files.length - 30))) {
+          await fsUnlink(join(historyDir, old)).catch(() => undefined)
+        }
+      } catch {
+        /* history is a safety net; never block a save on it */
+      }
     }
     await savePage(abs, payload.title, payload.icon, payload.body)
     // Adding a link adopts the target under this page. Removing one never moves
