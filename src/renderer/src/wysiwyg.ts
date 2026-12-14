@@ -495,6 +495,56 @@ function closeMathPopup(cancel: boolean): void {
   if (target) target.editor.commands.focus()
 }
 
+type MathWeight = 'normal' | 'bold' | 'boldUpright'
+
+const MATH_BOLD_CMD: Record<Exclude<MathWeight, 'normal'>, string> = {
+  bold: 'boldsymbol',
+  boldUpright: 'mathbf'
+}
+
+/** Index of the brace that closes the one at `open`, honouring nesting. */
+function matchingBrace(tex: string, open: number): number {
+  let depth = 0
+  for (let i = open; i < tex.length; i++) {
+    if (tex[i] === '{') depth++
+    else if (tex[i] === '}') {
+      depth--
+      if (depth === 0) return i
+    }
+  }
+  return -1
+}
+
+/** Does the whole expression sit inside `\boldsymbol{…}` / `\mathbf{…}`? */
+function mathWeightOf(tex: string): MathWeight {
+  const t = tex.trim()
+  for (const weight of ['bold', 'boldUpright'] as const) {
+    const prefix = `\\${MATH_BOLD_CMD[weight]}{`
+    if (t.startsWith(prefix)) {
+      const close = matchingBrace(t, prefix.length - 1)
+      if (close === t.length - 1) return weight
+    }
+  }
+  return 'normal'
+}
+
+function stripMathWeight(tex: string): string {
+  const t = tex.trim()
+  for (const weight of ['bold', 'boldUpright'] as const) {
+    const prefix = `\\${MATH_BOLD_CMD[weight]}{`
+    if (t.startsWith(prefix)) {
+      const close = matchingBrace(t, prefix.length - 1)
+      if (close === t.length - 1) return t.slice(prefix.length, close)
+    }
+  }
+  return tex
+}
+
+function setMathWeight(tex: string, weight: MathWeight): string {
+  const inner = stripMathWeight(tex)
+  return weight === 'normal' ? inner : `\\${MATH_BOLD_CMD[weight]}{${inner}}`
+}
+
 function openMathEditor(editor: Editor, pos: number, onClose?: () => void): void {
   closeMathPopup(false)
   const node = editor.state.doc.nodeAt(pos)
@@ -510,7 +560,21 @@ function openMathEditor(editor: Editor, pos: number, onClose?: () => void): void
   input.autocomplete = 'off'
   input.placeholder = 'LaTeX  e.g. \\frac{1}{2}'
   input.value = initialTex
-  popup.appendChild(input)
+  const styleSelect = document.createElement('select')
+  styleSelect.className = 'math-style-select'
+  styleSelect.title = 'Equation weight'
+  for (const [value, label] of [
+    ['normal', 'Normal'],
+    ['bold', 'Bold'],
+    ['boldUpright', 'Bold upright']
+  ] as const) {
+    const opt = document.createElement('option')
+    opt.value = value
+    opt.textContent = label
+    styleSelect.appendChild(opt)
+  }
+  styleSelect.value = mathWeightOf(initialTex)
+  popup.append(input, styleSelect)
   document.body.appendChild(popup)
   // Same click trap as the highlight popup: the editor opens on mousedown and
   // the `click` that follows is seen by the shared dismissal pass as a click
@@ -541,7 +605,15 @@ function openMathEditor(editor: Editor, pos: number, onClose?: () => void): void
     place()
   }
 
-  input.addEventListener('input', () => apply(input.value))
+  styleSelect.addEventListener('change', () => {
+    const next = setMathWeight(input.value, styleSelect.value as MathWeight)
+    input.value = next
+    apply(next)
+  })
+  input.addEventListener('input', () => {
+    apply(input.value)
+    styleSelect.value = mathWeightOf(input.value)
+  })
   // Pasting TeX into the popup: drop $ fences (the popup takes raw TeX) and
   // repair double-escaped backslashes before KaTeX sees them.
   input.addEventListener('paste', (e) => {
@@ -560,6 +632,26 @@ function openMathEditor(editor: Editor, pos: number, onClose?: () => void): void
     apply(input.value)
   })
   input.addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') {
+      e.preventDefault()
+      const start = input.selectionStart ?? input.value.length
+      const end = input.selectionEnd ?? input.value.length
+      if (end > start) {
+        // Partial bold: wrap (or unwrap) just the selected TeX.
+        const selected = input.value.slice(start, end)
+        const weight = mathWeightOf(selected)
+        const replacement = weight === 'bold' ? stripMathWeight(selected) : `\\boldsymbol{${selected}}`
+        input.value = input.value.slice(0, start) + replacement + input.value.slice(end)
+        const caret = start + replacement.length
+        input.setSelectionRange(caret, caret)
+      } else {
+        const weight = mathWeightOf(input.value)
+        input.value = setMathWeight(input.value, weight === 'bold' ? 'normal' : 'bold')
+      }
+      styleSelect.value = mathWeightOf(input.value)
+      apply(input.value)
+      return
+    }
     if (e.key === 'Enter') {
       e.preventDefault()
       const tex = input.value.trim()
@@ -3592,6 +3684,27 @@ export function createRichEditor(
         if (menuEl.hidden && (event.key === 'Backspace' || event.key === 'Delete')) {
           if (derenderAdjacentMath(view, event.key === 'Backspace' ? 'before' : 'after')) {
             event.preventDefault()
+            return true
+          }
+        }
+        // ⌘B on a selected equation toggles bold maths (\boldsymbol{…}).
+        if (
+          (event.metaKey || event.ctrlKey) &&
+          !event.shiftKey &&
+          !event.altKey &&
+          event.key.toLowerCase() === 'b'
+        ) {
+          const sel = view.state.selection
+          if (sel instanceof NodeSelection && sel.node.type.name.startsWith('math')) {
+            event.preventDefault()
+            const tex = String(sel.node.attrs.tex ?? '')
+            const nextWeight = mathWeightOf(tex) === 'bold' ? 'normal' : 'bold'
+            view.dispatch(
+              view.state.tr.setNodeMarkup(sel.from, undefined, {
+                ...sel.node.attrs,
+                tex: setMathWeight(tex, nextWeight)
+              })
+            )
             return true
           }
         }
