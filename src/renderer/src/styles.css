@@ -1717,14 +1717,18 @@ body.resizing-h {
   color: var(--md-quote);
 }
 
+/* A real table box (not display:block): the wrapper scrolls horizontally, and
+   collapsed cell borders meet cleanly at every corner. `display:block` +
+   `border-radius` on the table itself clipped the corner segments, so the
+   top-left/top-right and bottom-right edges looked open. */
 .markdown-body table {
   border-collapse: collapse;
+  border-spacing: 0;
   margin: 0.9em 0;
-  display: block;
-  overflow-x: auto;
+  display: table;
   width: 100%;
   font-size: 0.95em;
-  border-radius: var(--r-md);
+  border-radius: 0;
 }
 
 .markdown-body [data-align='center'] {
@@ -3868,6 +3872,10 @@ body.resizing-h {
 
   /* Paper cannot scroll: an infinite-width table would be clipped at the page
      edge, so let its columns wrap back inside the sheet. */
+  .markdown-body .tableWrapper {
+    overflow: visible !important;
+  }
+
   .markdown-body table[data-wide='true'] {
     display: table !important;
     width: 100% !important;
@@ -10610,4 +10618,33 @@ body {
 .orb-msg-input:focus {
   border-color: color-mix(in srgb, var(--accent) 42%, var(--hairline));
   box-shadow: var(--shadow-focus);
+}
+
+/* ---- Table shading (table toolbar → Shading) ----------------------------
+   `auto` leaves the theme's default: standard tables get the field tint on
+   their header, the rule-only styles stay unfilled. The other choices apply
+   to any table style. */
+.markdown-body table[data-shading='none'] th,
+.markdown-body table[data-shading='none'] td {
+  background: transparent;
+}
+.markdown-body table[data-shading='none'] tr:hover td {
+  background: color-mix(in srgb, var(--text) 2.5%, transparent);
+}
+
+.markdown-body table[data-shading='header'] th,
+.markdown-body table[data-shading='striped'] th {
+  background: var(--field-bg);
+}
+.markdown-body table[data-shading='header'] td,
+.markdown-body table[data-shading='headerDark'] td {
+  background: transparent;
+}
+
+.markdown-body table[data-shading='headerDark'] th {
+  background: color-mix(in srgb, var(--text) 13%, transparent);
+}
+
+.markdown-body table[data-shading='striped'] tbody tr:nth-child(even) td {
+  background: color-mix(in srgb, var(--text) 4.5%, transparent);
 }
