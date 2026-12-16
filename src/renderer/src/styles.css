@@ -10668,3 +10668,35 @@ body {
 .markdown-body table[data-shading='striped'] tbody tr:nth-child(even) td {
   background: color-mix(in srgb, var(--text) 4.5%, transparent);
 }
+
+/* /back button — a real button in the page, hidden on paper and in previews. */
+.yestion-back-node {
+  display: inline-block;
+  vertical-align: middle;
+}
+.yestion-back-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 10px;
+  margin: 2px 0;
+  border: 1px solid var(--hairline);
+  border-radius: 7px;
+  background: var(--panel-bg);
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.yestion-back-btn:hover {
+  background: var(--elevated);
+  color: var(--text);
+}
+@media print {
+  .yestion-back-node,
+  .yestion-back-btn {
+    display: none !important;
+  }
+}

@@ -441,6 +441,26 @@ editorMount.appendChild(richEditorEl)
  *  its own folder so relative images resolve (see initPrintHost). */
 let printHostBaseDir: string | null = null
 
+/** The page that owns the folder a file lives in (used by the /back button). */
+function parentPageRel(rel: string): string | null {
+  const parts = rel.replace(/^\/+/, '').split('/').filter(Boolean)
+  if (parts.length === 0) return null
+  if (parts.length === 1) return 'index.md'
+  if (parts[parts.length - 1].toLowerCase() === 'index.md') {
+    const up = parts.slice(0, -2)
+    return up.length ? `${up.join('/')}/index.md` : 'index.md'
+  }
+  return `${parts.slice(0, -1).join('/')}/index.md`
+}
+
+async function openParentPage(): Promise<void> {
+  if (!currentPage) return
+  const parent = parentPageRel(currentPage.relPath)
+  if (!parent || parent === currentPage.relPath) return
+  const page = await window.api.wsRead(parent)
+  if (page) await openPageByRel(parent)
+}
+
 const pageOpts: YestionPageOpts = {
   getBaseDir: () =>
     printHostBaseDir ?? (currentPage ? currentPage.absolutePath.replace(/\/[^/]*$/, '') : null),
@@ -452,6 +472,7 @@ const pageOpts: YestionPageOpts = {
     const page = await window.api.wsResolveLink(name, currentPage?.dirRel ?? undefined)
     if (page) await openPageByRel(page.relPath)
   },
+  openParent: () => openParentPage(),
   getPages: () => window.api.wsAllPages(),
   createPage: (name: string) => createPageNamed(name),
   // A new page/[[page]] chip just landed in the editor → save immediately so
@@ -3850,6 +3871,14 @@ function ensureSplitEditor(): RichEditor {
   }, {
     ...pageOpts,
     getBaseDir: () => (splitRel ? splitDirAbs() : null),
+    openParent: () => {
+      if (!splitRel) return
+      const parent = parentPageRel(splitRel)
+      if (!parent || parent === splitRel) return
+      void window.api.wsRead(parent).then((p) => {
+        if (p) void setSplitTarget(parent, 'page', p.title)
+      })
+    },
     resolvePage: async (name) => {
       const page = await window.api.wsResolveLink(name, splitDirRel())
       return page ? { title: page.title, icon: page.icon } : null

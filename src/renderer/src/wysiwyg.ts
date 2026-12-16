@@ -1717,6 +1717,59 @@ const MathBlock = TipTapNode.create({
 // Page links: [[Page Name]] — rendered as an icon+title chip, clickable.
 // ---------------------------------------------------------------------------
 
+// A "Back" button placed in a page (slash command /back). It navigates to the
+// containing folder's page. Kept as an inline atom stored as a tiny span, and
+// hidden by @media print so it never appears in previews, exports or prints.
+const BackButton = TipTapNode.create({
+  name: 'backButton',
+  group: 'inline',
+  inline: true,
+  atom: true,
+  selectable: true,
+
+  parseHTML() {
+    return [{ tag: 'span[data-type="yestion-back"]' }]
+  },
+
+  renderHTML() {
+    return ['span', { 'data-type': 'yestion-back', class: 'yestion-back-node' }]
+  },
+
+  addNodeView() {
+    return ({ editor }) => {
+      const wrap = document.createElement('span')
+      wrap.className = 'yestion-back-node'
+      wrap.contentEditable = 'false'
+      const btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'yestion-back-btn'
+      btn.textContent = '← Back'
+      const opts = (editor as unknown as { yestion?: YestionPageOpts }).yestion
+      btn.addEventListener('mousedown', (e) => {
+        e.preventDefault()
+        e.stopPropagation()
+      })
+      btn.addEventListener('click', (e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        void opts?.openParent?.()
+      })
+      wrap.appendChild(btn)
+      return { dom: wrap }
+    }
+  },
+
+  addStorage() {
+    return {
+      markdown: {
+        serialize(state: MarkdownSerializerState): void {
+          state.write('<span data-type="yestion-back">Back</span>')
+        }
+      }
+    }
+  }
+})
+
 const PageLink = TipTapNode.create({
   name: 'pageLink',
   group: 'inline',
@@ -2977,6 +3030,7 @@ const SLASH_COMMANDS: SlashCommand[] = [
   { icon: 'H1', title: 'Heading 1', keywords: 'h1 heading title', run: (e) => void e.chain().setHeading({ level: 1 }).run() },
   { icon: 'H2', title: 'Heading 2', keywords: 'h2 heading', run: (e) => void e.chain().setHeading({ level: 2 }).run() },
   { icon: 'H3', title: 'Heading 3', keywords: 'h3 heading', run: (e) => void e.chain().setHeading({ level: 3 }).run() },
+  { icon: '←', title: 'Back', keywords: 'back parent folder up return navigate', run: (e) => void e.chain().focus().insertContent({ type: 'backButton' }).run() },
   { icon: '⇤', title: 'Left align', keywords: 'align left text paragraph justification', run: (e) => setBlockAlign(e, 'left') },
   { icon: '↔', title: 'Center align', keywords: 'align center centre middle text paragraph justification', run: (e) => setBlockAlign(e, 'center') },
   { icon: '•', title: 'Bullet list', keywords: 'bullet list ul unordered', run: (e) => void e.chain().toggleBulletList().run() },
@@ -3092,6 +3146,8 @@ export interface YestionPageOpts { afterNewPageLink?: () => void
   getBaseDir: () => string | null
   resolvePage: (name: string) => Promise<{ title: string; icon: string } | null>
   openPage: (name: string) => Promise<void> | void
+  /** Navigate to the page's containing folder page (the /back button). */
+  openParent?: () => Promise<void> | void
   getPages: () => Promise<{ title: string; icon: string; relPath: string }[]>
   createPage: (name: string) => Promise<string>
 }
@@ -3587,6 +3643,7 @@ export function createRichEditor(
       RawHtmlBlock,
       MathInline,
       MathBlock,
+      BackButton,
       PageLink,
       FileLink,
       HighlightMark,
@@ -3887,6 +3944,7 @@ export function createRichEditor(
     getBaseDir,
     resolvePage,
     openPage,
+    openParent: opts.openParent,
     getPages,
     createPage: opts.createPage,
     afterNewPageLink: opts.afterNewPageLink,
