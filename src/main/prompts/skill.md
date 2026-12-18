@@ -1,6 +1,6 @@
 ---
 name: yestion
-description: Yestion workspace conventions (READ FIRST) — page/folder layout, front matter, [[Page]] links, $math$, image paths, the line-break convention, and how to author .qz quiz, exam and flashcard papers. Load this before creating or editing any page, and before writing a quiz.
+description: Yestion workspace conventions (READ FIRST) — page/folder layout, front matter, [[Page]] links, $math$ including bold modes, text alignment, tables and shading, image paths, the line-break convention, reminders/calendar, the /back button, and how to author .qz quiz, exam and flashcard papers. Load this before creating or editing any page, and before writing a quiz.
 ---
 
 # Yestion workspace — how to work here
@@ -29,6 +29,10 @@ the user to reload, refresh or re-open anything.
 
 ## Markdown conventions (this app is picky)
 - **Math**: inline `$…$`, display `$$…$$` (KaTeX). Both render live. Don't add extra escapes.
+  Bold maths is written inside the TeX: `\boldsymbol{…}` for bold math italic (letters,
+  Greek, symbols) and `\mathbf{…}` for upright bold (e.g. `$$\boldsymbol{E = mc^2}$$`).
+  The equation editor's weight menu writes exactly these; partial bold wraps just the
+  selected part in `\boldsymbol{…}`.
 - **Page links**: `[[Exact Page Title]]` — the app turns them into clickable chips.
   A folder name works too. Prefer these over file paths when pointing at another page.
 - **Images**: reference the file by **absolute path**.
@@ -48,12 +52,25 @@ the user to reload, refresh or re-open anything.
   `*> text` — that is a literal asterisk then a `>`, and it renders as `*>`.
 - Also supported as-is: `- [ ]` task lists, pipe tables, blockquotes, fenced code with a
   language tag, inline `<svg>` diagrams (keep them self-contained, no external refs).
+  Task markers: `- [ ]` open, `- [x]` done, `- [/]` in progress.
+- **Text alignment** is a block attribute; the app writes an aligned block as HTML:
+  `<p data-align="center" style="text-align: center;">…</p>` (or the same on `<h2>`/`<h3>`).
+  Keep the `data-align` + `style` when editing such a block, and don't wrap the whole
+  block in extra tags. Left alignment is the default and is plain markdown.
+- **Back button**: the `/back` command inserts `<span data-type="yestion-back">Back</span>`
+  on its own line. It navigates to the containing folder's page and is hidden from
+  previews, PDF exports and print. Add one only when the user asks for a back button.
 - **Tables are the one exception to the backslash convention.** Never put the
   line-break `\` at the end of a table row — it sits after the final pipe and the
   whole table stops being a table. Rows end with `|`, and the separator row must
   have exactly one `---` per column (`| a | b |` needs `| --- | --- |`). Every
   row needs the same number of cells, each one closed by `|` — never continue a
   table by writing the next cell on a new line.
+- **Table options** travel on the `<table>` as `data-*` attributes in the HTML form the
+  app writes for a styled table. If you edit such a table, preserve them:
+  `data-table-style="standard|borderless|latex"`, `data-bold-axis="row|column"`,
+  `data-shading="auto|none|header|headerDark|striped"`, `data-wide="true|false"`.
+  Plain pipe tables have no options and render as a Standard table.
 - **Keep the user's existing style.** Don't reflow, re-wrap or reformat paragraphs you
   were not asked to change, don't add headings or emoji they didn't have, and don't
   "tidy" their spacing.
@@ -273,11 +290,16 @@ and 2 blank scores `20×6 + 2×1.5 = 123 / 150`.
   Add one by appending a line (the app's Add reminder button writes the same form):
   `- 2026-12-12 09:00 — Take your medicine`
   Keep the leading dash, `YYYY-MM-DD`, 24-hour `HH:MM`, and an em dash (or hyphen) before the text.
+  So when the user asks you to set a reminder, edit `Reminders.md` (create it if missing,
+  with `title: Reminders` / `icon: ⏰` front matter) — no other file is needed.
 - **Dated tasks and deadlines** live in `.yestion/calendar.json` and are edited from the
-  app's Calendar tab (sidebar → Calendar). Treat that file as app state; don't hand-edit
-  it unless the user explicitly asks.
+  app's Calendar tab (opened from the sidebar's **Calendar** button beside the mini
+  calendar). Tasks can span a date range; deadlines are a single day. Treat that file as
+  app state; don't hand-edit it unless the user explicitly asks.
 - The app raises a notification at each reminder's time (or the next launch that day)
   and a daily digest at 08:00 covering tasks in progress, deadlines and reminders.
+- **Orb briefings** are written by the Orb panel to `Orb Briefings/YYYY-MM-DD.md`
+  (never into `Daily/` or `Weekly/` notes unless the user asks).
 
 ## How to do the common jobs
 - **Create a page**: make the folder and write `index.md` with front matter —
