@@ -1717,6 +1717,48 @@ const MathBlock = TipTapNode.create({
 // Page links: [[Page Name]] — rendered as an icon+title chip, clickable.
 // ---------------------------------------------------------------------------
 
+// A chunk boundary marker (slash command /boundary). The headless print host
+// wraps the blocks between boundaries into .print-chunk boxes with
+// break-inside:avoid, so Chromium starts a new page before any chunk that
+// would otherwise cross a page boundary.
+const Boundary = TipTapNode.create({
+  name: 'boundary',
+  group: 'block',
+  atom: true,
+  selectable: true,
+
+  parseHTML() {
+    return [{ tag: 'div[data-type="yestion-boundary"]' }]
+  },
+
+  renderHTML() {
+    return ['div', { 'data-type': 'yestion-boundary', class: 'yestion-boundary-node' }]
+  },
+
+  addNodeView() {
+    return () => {
+      const dom = document.createElement('div')
+      dom.className = 'yestion-boundary-node'
+      dom.contentEditable = 'false'
+      const label = document.createElement('span')
+      label.textContent = 'Boundary'
+      dom.appendChild(label)
+      return { dom }
+    }
+  },
+
+  addStorage() {
+    return {
+      markdown: {
+        serialize(state: MarkdownSerializerState, node: PMNode): void {
+          state.write('<div data-type="yestion-boundary">Boundary</div>')
+          state.closeBlock(node)
+        }
+      }
+    }
+  }
+})
+
 // A "Back" button placed in a page (slash command /back). It navigates to the
 // containing folder's page. Kept as an inline atom stored as a tiny span, and
 // hidden by @media print so it never appears in previews, exports or prints.
@@ -3030,6 +3072,7 @@ const SLASH_COMMANDS: SlashCommand[] = [
   { icon: 'H1', title: 'Heading 1', keywords: 'h1 heading title', run: (e) => void e.chain().setHeading({ level: 1 }).run() },
   { icon: 'H2', title: 'Heading 2', keywords: 'h2 heading', run: (e) => void e.chain().setHeading({ level: 2 }).run() },
   { icon: 'H3', title: 'Heading 3', keywords: 'h3 heading', run: (e) => void e.chain().setHeading({ level: 3 }).run() },
+  { icon: '⋮', title: 'Boundary', keywords: 'boundary chunk divider section page break', run: (e) => void e.chain().focus().insertContent({ type: 'boundary' }).run() },
   { icon: '←', title: 'Back', keywords: 'back parent folder up return navigate', run: (e) => void e.chain().focus().insertContent({ type: 'backButton' }).run() },
   { icon: '⇤', title: 'Left align', keywords: 'align left text paragraph justification', run: (e) => setBlockAlign(e, 'left') },
   { icon: '↔', title: 'Center align', keywords: 'align center centre middle text paragraph justification', run: (e) => setBlockAlign(e, 'center') },
@@ -3643,6 +3686,7 @@ export function createRichEditor(
       RawHtmlBlock,
       MathInline,
       MathBlock,
+      Boundary,
       BackButton,
       PageLink,
       FileLink,

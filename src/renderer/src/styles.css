@@ -10700,3 +10700,48 @@ body {
     display: none !important;
   }
 }
+
+/* /boundary — marks the line between two chunks. The print host wraps each
+   chunk in .print-chunk with break-inside:avoid so a chunk never straddles a
+   page boundary; the boundary itself prints as a quiet rule. */
+.yestion-boundary-node {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 1.6em 0;
+  color: var(--muted-3);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  user-select: none;
+}
+.yestion-boundary-node::before,
+.yestion-boundary-node::after {
+  content: '';
+  flex: 1 1 auto;
+  border-top: 1px dashed var(--hairline);
+}
+
+@media print {
+  .yestion-boundary-node {
+    margin: 1.2em 0;
+  }
+  .yestion-boundary-node span {
+    display: none;
+  }
+  .yestion-boundary-node::before,
+  .yestion-boundary-node::after {
+    border-top: 1px solid var(--hairline);
+  }
+  .print-chunk {
+    break-inside: avoid-page;
+    page-break-inside: avoid;
+  }
+  .print-chunk > :first-child {
+    margin-top: 0 !important;
+  }
+  .print-chunk > :last-child {
+    margin-bottom: 0 !important;
+  }
+}

@@ -3772,6 +3772,41 @@ function nextPaint(): Promise<void> {
   })
 }
 
+/**
+ * Group the blocks between /boundary markers into .print-chunk wrappers in the
+ * headless print host. With `break-inside: avoid` Chromium moves an entire
+ * chunk to the next page when it would otherwise cross a page boundary — the
+ * paper gets a page break before any crossing chunk automatically. Runs only
+ * on the print copy of the DOM; the saved markdown is untouched.
+ */
+function paginatePrintChunks(): void {
+  const root = richEditorEl.querySelector('.ProseMirror')
+  if (!root) return
+  // Drop wrappers left by an earlier pass (normally setContent replaces them).
+  for (const old of Array.from(root.querySelectorAll(':scope > .print-chunk'))) {
+    const parent = old.parentNode
+    if (!parent) continue
+    while (old.firstChild) parent.insertBefore(old.firstChild, old)
+    old.remove()
+  }
+  const children = Array.from(root.children)
+  let run: Element[] = []
+  const flush = (): void => {
+    if (run.length === 0) return
+    const wrap = document.createElement('div')
+    wrap.className = 'print-chunk'
+    const first = run[0]
+    first.parentNode?.insertBefore(wrap, first)
+    for (const el of run) wrap.appendChild(el)
+    run = []
+  }
+  for (const child of children) {
+    if (child.classList.contains('yestion-boundary-node')) flush()
+    else run.push(child)
+  }
+  flush()
+}
+
 function initPrintHost(): void {
   // Nothing else belongs on this page — and nothing else may leak into the
   // PDF. The page view brings the mounted editor with it.
@@ -3822,6 +3857,12 @@ function initPrintHost(): void {
     await Promise.all(
       Array.from(richEditorEl.querySelectorAll('img')).map((img) => img.decode().catch(() => undefined))
     )
+    // ProseMirror's DOM observer would see the wrapper surgery as a foreign
+    // mutation and reconcile the DOM back to its own structure before the PDF
+    // is made. The print window needs no input observation — stop it first.
+    const view = richEditor.view as unknown as { domObserver?: { stop: () => void } }
+    view.domObserver?.stop()
+    paginatePrintChunks()
     await nextPaint()
   }
 }
