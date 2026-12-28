@@ -66,6 +66,8 @@ export interface PagePrintPayload {
   margins?: 'thin' | 'medium' | 'wide'
   /** What the PDF should be titled; the page title when it is not set. */
   docTitle?: string
+  /** Keep /boundary chunks whole by starting a new page before a crossing chunk. */
+  autoChunks?: boolean
 }
 
 const api = {

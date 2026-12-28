@@ -2745,11 +2745,14 @@ pageIconEl.addEventListener('click', () => {
 // the Display menu.)
 type ExportMargin = 'thin' | 'medium' | 'wide'
 let exportMargin: ExportMargin = 'medium'
+let autoPageChunks = false
 
 function applyExportMenuState(): void {
   for (const btn of document.querySelectorAll<HTMLButtonElement>('.export-seg-btn[data-margin]')) {
     btn.classList.toggle('on', btn.dataset.margin === exportMargin)
   }
+  const autoEl = document.getElementById('export-auto-chunks') as HTMLInputElement | null
+  if (autoEl) autoEl.checked = autoPageChunks
   syncDisplayChecks()
 }
 
@@ -3492,6 +3495,7 @@ interface PrintPayload {
   font: string
   scale: number
   margins: ExportMargin
+  autoChunks: boolean
   /** What to title the PDF; only an export sets it (see the main process). */
   docTitle?: string
 }
@@ -3528,7 +3532,8 @@ function printPayload(markdown: string): PrintPayload {
     showIcon: showPageIcon,
     font: printFontStack(),
     scale: renderScale(),
-    margins: exportMargin
+    margins: exportMargin,
+    autoChunks: autoPageChunks
   }
 }
 
@@ -3542,6 +3547,7 @@ function printToken(): string {
   return [
     currentPage?.relPath ?? '',
     exportMargin,
+    autoPageChunks ? '1' : '0',
     currentPreviewFontId,
     String(renderScale()),
     showPageTitle ? '1' : '0',
@@ -3857,13 +3863,15 @@ function initPrintHost(): void {
     await Promise.all(
       Array.from(richEditorEl.querySelectorAll('img')).map((img) => img.decode().catch(() => undefined))
     )
-    // ProseMirror's DOM observer would see the wrapper surgery as a foreign
-    // mutation and reconcile the DOM back to its own structure before the PDF
-    // is made. The print window needs no input observation — stop it first.
-    const view = richEditor.view as unknown as { domObserver?: { stop: () => void } }
-    view.domObserver?.stop()
-    paginatePrintChunks()
-    await nextPaint()
+    if (doc.autoChunks) {
+      // ProseMirror's DOM observer would see the wrapper surgery as a foreign
+      // mutation and reconcile the DOM back to its own structure before the PDF
+      // is made. The print window needs no input observation — stop it first.
+      const view = richEditor.view as unknown as { domObserver?: { stop: () => void } }
+      view.domObserver?.stop()
+      paginatePrintChunks()
+      await nextPaint()
+    }
   }
 }
 
@@ -5204,6 +5212,7 @@ async function init(): Promise<void> {
   showPageIcon = setting('showPageIcon', setting('exportIcon', true))
   applyPageDisplay()
   exportMargin = setting('exportMargin', 'medium' as ExportMargin)
+  autoPageChunks = setting('autoPageChunks', false) === true
   applyExportMenuState()
 
   const wsModal = document.getElementById('workspace-modal') as HTMLElement
@@ -5403,6 +5412,11 @@ async function init(): Promise<void> {
     showPageIcon = (e.target as HTMLInputElement).checked
     void window.api.setSettings('showPageIcon', showPageIcon)
     applyPageDisplay()
+  })
+  ;(document.getElementById('export-auto-chunks') as HTMLInputElement).addEventListener('change', (e) => {
+    autoPageChunks = (e.target as HTMLInputElement).checked
+    void window.api.setSettings('autoPageChunks', autoPageChunks)
+    schedulePrintPreview(200)
   })
   document.getElementById('export-run')!.addEventListener('click', () => void exportPageToPdf())
   document.getElementById('print-run')?.addEventListener('click', () => void printPage())
