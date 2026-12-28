@@ -64,7 +64,7 @@ the user to reload, refresh or re-open anything.
   `<div data-type="yestion-boundary">Boundary</div>` between two chunks. When the user
   ticks **Auto page chunks** in the Export menu, the headless print/preview pass keeps
   each chunk between boundaries whole on one page (a page break is placed before a chunk
-  that would otherwise cross a page boundary). The boundary prints as a quiet rule.
+  that would otherwise cross a page boundary). The boundary itself is hidden from previews, exports and print.
 - **Tables are the one exception to the backslash convention.** Never put the
   line-break `\` at the end of a table row — it sits after the final pipe and the
   whole table stops being a table. Rows end with `|`, and the separator row must

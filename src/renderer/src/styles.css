@@ -10724,15 +10724,9 @@ body {
 }
 
 @media print {
+  /* The marker exists only to steer pagination; it is not part of the paper. */
   .yestion-boundary-node {
-    margin: 1.2em 0;
-  }
-  .yestion-boundary-node span {
-    display: none;
-  }
-  .yestion-boundary-node::before,
-  .yestion-boundary-node::after {
-    border-top: 1px solid var(--hairline);
+    display: none !important;
   }
   .print-chunk {
     break-inside: avoid-page;
