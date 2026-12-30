@@ -71,6 +71,11 @@ export interface PagePrintPayload {
 }
 
 const api = {
+  /** True when this window was opened with File/menu/Dock > New Window: it
+   *  gets its own fresh tab strip instead of taking over (or overwriting) the
+   *  first window's saved tabs. */
+  isNewWindow: process.argv.includes('--yestion-new-window'),
+  newWindow: (): Promise<boolean> => ipcRenderer.invoke('window:new'),
   wsList: (): Promise<
     { path: string; name: string; kind: 'plain' | 'private'; missing: boolean; unlocked: boolean }[]
   > => ipcRenderer.invoke('ws:list'),
@@ -294,6 +299,11 @@ const api = {
     const listener = (_e: Electron.IpcRendererEvent, relPath: string): void => fn(relPath)
     ipcRenderer.on('ws:external-change', listener)
     return () => ipcRenderer.removeListener('ws:external-change', listener)
+  },
+  onWorkspaceChanged: (fn: () => void): (() => void) => {
+    const listener = (): void => fn()
+    ipcRenderer.on('ws:workspace-changed', listener)
+    return () => ipcRenderer.removeListener('ws:workspace-changed', listener)
   },
 
   orbState: (): Promise<unknown> => ipcRenderer.invoke('orb:state'),

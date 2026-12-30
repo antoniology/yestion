@@ -529,6 +529,12 @@ window.api.onPageMoved((moves) => {
   void refreshTree()
 })
 
+// Another window switched/unlocked/locked the workspace. The workspace is
+// shared app-wide, so this window follows it instead of staying on the old one.
+window.api.onWorkspaceChanged(() => {
+  void initWorkspace()
+})
+
 // The agent (or Finder) edits files on disk; refresh what the user sees.
 window.api.onWsExternalChange((rel) => {
   dropCachedPage(rel)
@@ -840,7 +846,13 @@ function paintTabIcon(el: HTMLElement, tab: TabInfo): void {
   applyIcon(el, tab.kind === 'new' ? null : tab.icon, tabIconName(tab), 13)
 }
 
+/** Windows opened with New Window keep their tabs to themselves (like Chrome
+ *  windows do): they start on Home and never overwrite the first window's
+ *  saved tab strip. */
+const isSecondaryWindow = window.api.isNewWindow === true
+
 function persistTabs(): void {
+  if (isSecondaryWindow) return
   // Both keys describe one thing (the tab strip) — write them together so a
   // crash can't leave activeTab pointing outside openTabs.
   void window.api.setSettingsMany({ openTabs: tabs, activeTab })
@@ -1285,6 +1297,12 @@ function refreshActiveTabLabel(title: string, icon: string): void {
  *  this session) or from the last persisted set. Returns true when at least one
  *  tab survived; the caller opens a page to fall back to otherwise. */
 async function restoreTabs(remembered?: { tabs: TabInfo[]; activeTab: number }): Promise<boolean> {
+  if (isSecondaryWindow) {
+    tabs = []
+    activeTab = 0
+    renderTabs()
+    return false
+  }
   const saved = remembered?.tabs ?? ((await window.api.getSettings('openTabs')) as TabInfo[] | undefined) ?? []
   const savedActive = remembered?.activeTab ?? ((await window.api.getSettings('activeTab')) as number | undefined) ?? 0
   const info = await window.api.wsGet()

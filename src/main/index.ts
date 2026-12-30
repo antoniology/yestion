@@ -1,4 +1,4 @@
-import { app, shell, BrowserWindow, ipcMain, dialog, Menu, clipboard, nativeTheme, nativeImage } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, dialog, Menu, clipboard, nativeTheme, nativeImage, screen } from 'electron'
 import { basename, join, dirname } from 'node:path'
 import {
   writeFile as fsp,
@@ -111,7 +111,25 @@ import {
 process.env.PI_OFFLINE = '1'
 
 let mainWindow: BrowserWindow | null = null
+/** Every visible Yestion window (the print host and the print dialog are not
+ *  in here). Menu commands go to the focused one; background updates go to
+ *  all of them. */
+const appWindows = new Set<BrowserWindow>()
 let agent: AgentHandle | null = null
+
+/** Send a background update to every Yestion window. */
+function broadcast(channel: string, payload?: unknown): void {
+  for (const w of appWindows) {
+    if (!w.isDestroyed()) w.webContents.send(channel, payload)
+  }
+}
+
+/** Send to every window except the one whose IPC call caused the change. */
+function broadcastExcept(sender: Electron.WebContents, channel: string, payload?: unknown): void {
+  for (const w of appWindows) {
+    if (!w.isDestroyed() && w.webContents !== sender) w.webContents.send(channel, payload)
+  }
+}
 /**
  * Which conversation created (or last edited) each `.qz`, keyed by
  * workspace-relative path. Filled by the workspace watcher whenever a quiz
@@ -178,7 +196,55 @@ async function migrateWorkspaceList(): Promise<void> {
   settingsStore.set('workspaces', [{ path: w, name, kind: isPrivate ? 'private' : 'plain' }])
 }
 
-async function createWindow(): Promise<BrowserWindow> {
+interface CreateWindowOptions {
+  /** A window opened from New Window starts with its own fresh tab strip
+   *  instead of re-opening (and then overwriting) the first window's tabs. */
+  fresh?: boolean
+  /** Existing window to cascade the new one from (Chrome-style offset). */
+  cascadeFrom?: BrowserWindow | null
+}
+
+/** Where a new window should sit: offset from the focused one, kept on its
+ *  display's work area so it never opens off-screen. */
+function cascadeWindowBounds(from: BrowserWindow | null | undefined): {
+  x?: number
+  y?: number
+  width?: number
+  height?: number
+} {
+  if (!from || from.isDestroyed()) return {}
+  try {
+    const b = from.getBounds()
+    const wa = screen.getDisplayMatching(b).workArea
+    const width = Math.min(b.width, wa.width)
+    const height = Math.min(b.height, wa.height)
+    let x = b.x + 28
+    let y = b.y + 28
+    if (x + width > wa.x + wa.width) x = wa.x + Math.max(0, Math.round((wa.width - width) / 2))
+    if (y + height > wa.y + wa.height) y = wa.y + Math.max(0, Math.round((wa.height - height) / 2))
+    return {
+      x: Math.max(wa.x, Math.min(x, wa.x + wa.width - width)),
+      y: Math.max(wa.y, Math.min(y, wa.y + wa.height - height)),
+      width,
+      height
+    }
+  } catch {
+    return {}
+  }
+}
+
+/** Open a second/third/… app window. Like Chrome's New Window, it gets its own
+ *  tab strip (starting on Home) while sharing the workspace and settings. */
+function openNewWindow(): BrowserWindow | null {
+  const focused = BrowserWindow.getFocusedWindow()
+  const source = focused && appWindows.has(focused) ? focused : null
+  void createWindow({ fresh: true, cascadeFrom: source }).then((w) => {
+    if (!mainWindow || mainWindow.isDestroyed()) mainWindow = w
+  })
+  return null
+}
+
+async function createWindow(opts: CreateWindowOptions = {}): Promise<BrowserWindow> {
   // The theme below (and every setting the renderer reads at boot) must come
   // from the file, not the defaults.
   await settingsStore.ready()
@@ -186,9 +252,12 @@ async function createWindow(): Promise<BrowserWindow> {
   // frame — a dark-theme user used to get a white flash on every launch.
   const theme = settingsStore.get('theme') as string | undefined
   nativeTheme.themeSource = themeKind(theme)
+  const cascade = cascadeWindowBounds(opts.cascadeFrom)
   const win = new BrowserWindow({
-    width: 1440,
-    height: 920,
+    width: cascade.width ?? 1440,
+    height: cascade.height ?? 920,
+    ...(cascade.x !== undefined ? { x: cascade.x } : {}),
+    ...(cascade.y !== undefined ? { y: cascade.y } : {}),
     // Low enough to share a half-screen tile on a laptop. At 900 the window
     // could not sit beside another app whose own minimum is 900 (Kimi Code),
     // and macOS refused the split — while Chrome, with a small minimum, worked.
@@ -206,16 +275,25 @@ async function createWindow(): Promise<BrowserWindow> {
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false,
-      contextIsolation: true
+      contextIsolation: true,
+      additionalArguments: opts.fresh ? ['--yestion-new-window'] : []
     }
+  })
+  appWindows.add(win)
+  win.on('focus', () => {
+    mainWindow = win
   })
 
   win.on('ready-to-show', () => win.show())
   win.on('closed', () => {
-    if (mainWindow === win) mainWindow = null
-    // The print host is a second window; leaving it up would keep the app
-    // "running with windows" after the one you can see is gone.
-    destroyPrintHost()
+    appWindows.delete(win)
+    if (mainWindow === win) {
+      mainWindow = appWindows.values().next().value ?? null
+    }
+    // The print host is a shared helper, not a user window. Only drop it when
+    // the last real window is gone; closing one of two windows must not pull
+    // the host out from under an export in the other.
+    if (appWindows.size === 0) destroyPrintHost()
   })
 
   win.webContents.setWindowOpenHandler((details) => {
@@ -358,7 +436,7 @@ const watchWorkspace = (root: string): void => {
             const session = agent?.sessionFile()
             if (session) quizSessions.set(rel, session)
           }
-          mainWindow?.webContents.send('ws:external-change', rel)
+          broadcast('ws:external-change', rel)
         }
       }, 350)
     })
@@ -449,6 +527,10 @@ function destroyPrintHost(): void {
 function registerWorkspaceHandlers(): void {
   // Runtime Dock icon (the settings' app-icon picker). Only PNG data URLs from
   // our own renderer reach here; anything else is ignored.
+  ipcMain.handle('window:new', () => {
+    openNewWindow()
+    return true
+  })
   ipcMain.handle('app:icon', (_e, dataUrl: unknown) => {
     if (process.platform !== 'darwin' || !app.dock) return false
     if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/png;base64,')) return false
@@ -786,7 +868,7 @@ function registerWorkspaceHandlers(): void {
     return workspaceEntries()
   })
 
-  ipcMain.handle('ws:create-workspace', async (_e, payload: { name: string; parentDir: string; private?: boolean; password?: string }) => {
+  ipcMain.handle('ws:create-workspace', async (event, payload: { name: string; parentDir: string; private?: boolean; password?: string }) => {
     if (payload.private) {
       if (!payload.password) throw new VaultError('corrupt', 'A password is required.')
       const root = await createVault(payload.parentDir, payload.name, payload.password)
@@ -796,6 +878,7 @@ function registerWorkspaceHandlers(): void {
       await openVaultSession(root, payload.password)
       settingsStore.set('workspace', root)
       watchWorkspace(getWorkspace() as string)
+      broadcastExcept(event.sender, 'ws:workspace-changed')
       return root
     }
     const root = await createWorkspace(payload.parentDir, payload.name)
@@ -804,16 +887,18 @@ function registerWorkspaceHandlers(): void {
     settingsStore.set('workspaces', list)
     settingsStore.set('workspace', root)
     watchWorkspace(root)
+    broadcastExcept(event.sender, 'ws:workspace-changed')
     return root
   })
 
   // Unlock (or switch to) a private workspace.
-  ipcMain.handle('ws:unlock', async (_e, payload: { path: string; password: string }) => {
+  ipcMain.handle('ws:unlock', async (event, payload: { path: string; password: string }) => {
     try {
       await closeVaultSession()
       const session = await openVaultSession(payload.path, payload.password)
       settingsStore.set('workspace', payload.path)
       watchWorkspace(session.workDir)
+      broadcastExcept(event.sender, 'ws:workspace-changed')
       // Silently skipping a file the user can't see is how vault data goes
       // "missing" with no explanation. Say which ones, and that they are safe.
       const warning =
@@ -829,10 +914,11 @@ function registerWorkspaceHandlers(): void {
     }
   })
 
-  ipcMain.handle('ws:lock', async () => {
+  ipcMain.handle('ws:lock', async (event) => {
     if (!currentVault()) return { ok: true }
     await closeVaultSession()
     stopWatching()
+    broadcastExcept(event.sender, 'ws:workspace-changed')
     return { ok: true }
   })
 
@@ -849,16 +935,17 @@ function registerWorkspaceHandlers(): void {
       return { ok: false, message: err instanceof Error ? err.message : String(err) }
     }
   })
-  ipcMain.handle('ws:switch', async (_e, path: string) => {
+  ipcMain.handle('ws:switch', async (event, path: string) => {
     if (await isVault(path)) return { ok: false, private: true, message: 'This workspace needs its password.' }
     await closeVaultSession()
     settingsStore.set('workspace', path)
     stopWatching()
     watchWorkspace(path)
+    broadcastExcept(event.sender, 'ws:workspace-changed')
     return { ok: true, private: false }
   })
 
-  ipcMain.handle('ws:convert', async (_e, payload: { root: string; name?: string }) => {
+  ipcMain.handle('ws:convert', async (event, payload: { root: string; name?: string }) => {
     const root = await convertToWorkspace(payload.root, payload.name)
     const list = ((settingsStore.get('workspaces') as WorkspaceEntry[] | undefined) ?? []).slice()
     if (!list.some((w) => w.path === root)) {
@@ -867,9 +954,10 @@ function registerWorkspaceHandlers(): void {
     }
     settingsStore.set('workspace', root)
     watchWorkspace(root)
+    broadcastExcept(event.sender, 'ws:workspace-changed')
     return root
   })
-  ipcMain.handle('ws:open', async () => {
+  ipcMain.handle('ws:open', async (event) => {
     const win = BrowserWindow.getFocusedWindow() ?? mainWindow
     const result = await dialog.showOpenDialog(win!, {
       title: 'Open a Yestion workspace',
@@ -890,9 +978,10 @@ function registerWorkspaceHandlers(): void {
     if (!info) return { ok: false, error: 'Not a Yestion workspace. Create one instead (or convert this folder from the welcome screen).' }
     settingsStore.set('workspace', root)
     watchWorkspace(root)
+    broadcastExcept(event.sender, 'ws:workspace-changed')
     return { ok: true, path: root, name: info.name }
   })
-  ipcMain.handle('ws:choose', async () => {
+  ipcMain.handle('ws:choose', async (event) => {
     const win = BrowserWindow.getFocusedWindow() ?? mainWindow
     const result = await dialog.showOpenDialog(win!, {
       title: 'Choose Yestion workspace folder',
@@ -910,6 +999,7 @@ function registerWorkspaceHandlers(): void {
       settingsStore.set('workspaces', list)
     }
     settingsStore.set('workspace', path)
+    broadcastExcept(event.sender, 'ws:workspace-changed')
     return path
   })
   ipcMain.handle('ws:tree', async () => {
@@ -1032,7 +1122,7 @@ function registerWorkspaceHandlers(): void {
               /* ignore */
             }
           }
-          mainWindow?.webContents.send('ws:page-moved', moves)
+          broadcast('ws:page-moved', moves)
         }
       } catch (err) {
         console.error('[yestion] organizing after save failed:', err)
@@ -1226,7 +1316,7 @@ function registerWorkspaceHandlers(): void {
 
 function registerAgentHandlers(): void {
   const send = (channel: string, payload: unknown): void => {
-    mainWindow?.webContents.send(channel, payload)
+    broadcast(channel, payload)
   }
 
   let agentSettings: AgentSettings | null = null
@@ -1494,7 +1584,11 @@ function registerAgentHandlers(): void {
   ipcMain.handle('ui:itemMenu', async (event, payload: { relPath: string; kind: string; name?: string; isTab?: boolean }) => {
     const win = BrowserWindow.fromWebContents(event.sender) ?? mainWindow
     if (!win) return
-    const action = (a: string): void => send('item:action', { action: a, ...payload })
+    // Only the window whose menu was clicked should act on it — broadcasting
+    // Close Tab would close a same-path tab in the other window too.
+    const action = (a: string): void => {
+      if (!event.sender.isDestroyed()) event.sender.send('item:action', { action: a, ...payload })
+    }
     // A blank tab has no file behind it: nothing to open, reveal or copy.
     if (payload.kind === 'new') {
       const blankItems: Electron.MenuItemConstructorOptions[] = [
@@ -1533,7 +1627,7 @@ function registerAgentHandlers(): void {
     if (process.env.YESTION_MENU_DRY_RUN === '1') {
       console.log('[item-menu]', JSON.stringify(payload))
       const replay = process.env.YESTION_MENU_ACTION
-      if (replay && replay !== 'none') send('item:action', { action: replay, ...payload })
+      if (replay && replay !== 'none') event.sender.send('item:action', { action: replay, ...payload })
       return
     }
     const menu = Menu.buildFromTemplate(items)
@@ -1612,10 +1706,10 @@ function registerAgentHandlers(): void {
 
 function registerOrbHandlers(): void {
   const pushState = (state: OrbState): void => {
-    mainWindow?.webContents.send('orb:state', state)
+    broadcast('orb:state', state)
   }
   const pushFile = (relPath: string): void => {
-    mainWindow?.webContents.send('ws:external-change', relPath)
+    broadcast('ws:external-change', relPath)
   }
   const requirePlainWorkspace = (): string => {
     if (currentVault()) {
@@ -1687,7 +1781,7 @@ function registerOrbHandlers(): void {
 function registerCalendarHandlers(): void {
   const root = (): string | null => (currentVault() ? null : getWorkspace())
   const changed = (): void => {
-    mainWindow?.webContents.send('calendar:changed')
+    broadcast('calendar:changed')
   }
   const empty = { tasks: [], deadlines: [], reminders: [] }
   ipcMain.handle('calendar:get', async () => {
@@ -1760,11 +1854,41 @@ app.whenReady().then(() => {
   registerAgentHandlers()
   registerOrbHandlers()
   registerCalendarHandlers()
-  buildAppMenu(async () => {
-    mainWindow = await createWindow()
-  }, async (cmd: string) => {
-    mainWindow?.webContents.send('menu-action', cmd)
-  })
+  buildAppMenu(
+    () => {
+      openNewWindow()
+    },
+    (cmd: string) => {
+      // Menu commands (New Tab, Print, Save…) belong to the window the user is
+      // looking at, not necessarily the first one.
+      const win = BrowserWindow.getFocusedWindow() ?? mainWindow
+      if (win && !win.isDestroyed() && appWindows.has(win)) win.webContents.send('menu-action', cmd)
+    }
+  )
+
+  // Right-clicking the Dock icon lists New Window, the way Chrome does.
+  if (process.platform === 'darwin' && app.dock) {
+    app.dock.setMenu(
+      Menu.buildFromTemplate([
+        { label: 'New Window', click: () => openNewWindow() },
+        { type: 'separator' },
+        { label: 'New Tab', click: () => {
+          const win = BrowserWindow.getFocusedWindow() ?? mainWindow
+          if (win && !win.isDestroyed() && appWindows.has(win)) win.webContents.send('menu-action', 'new-tab')
+        } },
+        { type: 'separator' },
+        { label: 'Show All Windows', click: () => {
+          for (const w of appWindows) {
+            if (!w.isDestroyed()) {
+              if (w.isMinimized()) w.restore()
+              w.show()
+            }
+          }
+          app.focus({ steal: true })
+        } }
+      ])
+    )
+  }
 
   // Renderer-side diagnostics land in a log file so failures in the app can be
   // read from a terminal (the window has no console attached).
@@ -1784,7 +1908,7 @@ app.whenReady().then(() => {
   })
 
   void createWindow().then((w) => {
-    mainWindow = w
+    if (!mainWindow || mainWindow.isDestroyed()) mainWindow = w
     // Watch the workspace from launch: without this the app only noticed
     // external/agent edits after a workspace switch.
     ensureWatching(getWorkspace())
@@ -1800,11 +1924,11 @@ app.on('window-all-closed', () => {
 app.on('activate', () => {
   // Not getAllWindows(): the hidden print host is a window too, and the dock
   // icon has to reopen the app whether or not one is still alive.
-  if (!mainWindow || mainWindow.isDestroyed()) {
+  if (appWindows.size === 0) {
     // Keep the reference: the menu and the export dialog both need it, and it
     // used to be dropped here, so a reopened window's menu items went nowhere.
     void createWindow().then((w) => {
-      mainWindow = w
+      if (!mainWindow || mainWindow.isDestroyed()) mainWindow = w
     })
   }
 })

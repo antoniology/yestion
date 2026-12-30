@@ -77,6 +77,8 @@ export interface AgentSettings {
 }
 
 export interface Api {
+  isNewWindow: boolean
+  newWindow: () => Promise<boolean>
   wsList: () => Promise<
     { path: string; name: string; kind: 'plain' | 'private'; missing: boolean; unlocked: boolean }[]
   >
@@ -237,6 +239,7 @@ export interface Api {
     fn: (moves: { from: string; to: string; fromDir?: string; toDir?: string }[]) => void
   ) => () => void
   onWsExternalChange: (fn: (relPath: string) => void) => () => void
+  onWorkspaceChanged: (fn: () => void) => () => void
 
   orbState: () => Promise<OrbState>
   orbMessages: () => Promise<unknown[]>

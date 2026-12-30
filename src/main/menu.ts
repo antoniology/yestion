@@ -41,6 +41,7 @@ export function buildAppMenu(_onNewWindow: () => void, onCommand: (cmd: string) 
       label: 'File',
       submenu: [
         { label: 'New Page', accelerator: 'CmdOrCtrl+N', click: () => onCommand('new-page') },
+        { label: 'New Window', accelerator: 'CmdOrCtrl+Shift+N', click: () => _onNewWindow() },
         { label: 'Open Workspace…', accelerator: 'CmdOrCtrl+O', click: () => onCommand('open-workspace') },
         { label: 'Reveal Page in Finder', accelerator: 'CmdOrCtrl+Shift+R', click: () => onCommand('reveal-page') },
         { type: 'separator' },
