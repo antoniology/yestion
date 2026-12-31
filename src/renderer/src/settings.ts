@@ -124,7 +124,13 @@ export function setupSettings(opts: SettingsOpts): { show: () => void; close: ()
     document.querySelectorAll<HTMLButtonElement>('[data-settings-tab]')
   )
   const panes = Array.from(document.querySelectorAll<HTMLElement>('[data-settings-pane]'))
+  /** While a shortcut pill is recording it swallows every keystroke. If the
+   *  panel closes or switches tabs first, that listener used to stay attached
+   *  with recording=true, which silently disabled all keyboard shortcuts until
+   *  the window was reloaded. */
+  let cancelActiveRecording: (() => void) | null = null
   function showTab(id: string): void {
+    if (id !== 'keybinds') cancelActiveRecording?.()
     for (const btn of tabButtons) btn.classList.toggle('is-active', btn.dataset.settingsTab === id)
     for (const pane of panes) pane.hidden = pane.dataset.settingsPane !== id
   }
@@ -229,13 +235,16 @@ export function setupSettings(opts: SettingsOpts): { show: () => void; close: ()
 
     pill.addEventListener('click', () => {
       if (pill.classList.contains('is-recording')) return
+      cancelActiveRecording?.()
       pill.classList.add('is-recording')
       pill.textContent = 'Press keys…'
       setKeybindRecording(true)
       const finish = (combo: string | null): void => {
         window.removeEventListener('keydown', onKey, true)
+        document.removeEventListener('pointerdown', onOutside, true)
         setKeybindRecording(false)
         pill.classList.remove('is-recording')
+        cancelActiveRecording = null
         if (!combo) {
           renderKeybinds()
           return
@@ -261,7 +270,15 @@ export function setupSettings(opts: SettingsOpts): { show: () => void; close: ()
         if (!combo) return
         finish(combo)
       }
+      // Clicking anywhere else cancels recording instead of leaving the
+      // key-swallowing listener alive forever.
+      const onOutside = (event: PointerEvent): void => {
+        if (event.target instanceof Node && pill.contains(event.target)) return
+        finish(null)
+      }
+      cancelActiveRecording = () => finish(null)
       window.addEventListener('keydown', onKey, true)
+      document.addEventListener('pointerdown', onOutside, true)
     })
 
     row.append(label, pill, reset)
@@ -466,7 +483,9 @@ export function setupSettings(opts: SettingsOpts): { show: () => void; close: ()
       const inputLabel = document.createElement('span')
       inputLabel.textContent = 'Input'
       inputs.appendChild(inputLabel)
-      for (const kind of ['text', 'image', 'video', 'audio'] as const) {
+      // pi's model schema understands text and image input only; audio/video
+      // flags there would invalidate the generated models.json.
+      for (const kind of ['text', 'image'] as const) {
         const box = document.createElement('label')
         box.className = 'prov-check'
         const cb = document.createElement('input')
@@ -755,6 +774,7 @@ export function setupSettings(opts: SettingsOpts): { show: () => void; close: ()
   /** Returns the element it closed, so the shared dismissal pass (Escape, a
    *  click elsewhere) can close the modal too. */
   function close(): HTMLElement | null {
+    cancelActiveRecording?.()
     if (backdrop.hidden) return null
     backdrop.hidden = true
     return backdrop

@@ -285,6 +285,16 @@ export function setupAgentPanel(opts: AgentPanelOpts): {
 
   function endTurn(): void {
     turnContentEl?.querySelectorAll('.agent-group').forEach((g) => setGroupOpen(g as HTMLElement, false))
+    // Flush any queued text render synchronously before the handles go away.
+    // A rAF that fires after this point found liveText === null and skipped,
+    // leaving the answer block empty on screen (thinking only) when the stream
+    // finished before the next frame — e.g. a reply that arrived mostly in the
+    // final message rather than as deltas.
+    if (textRaf !== null) {
+      cancelAnimationFrame(textRaf)
+      textRaf = null
+    }
+    if (liveText?.item.text) renderText(liveText)
     // Remember what it ended with *before* dropping the handles: the answer's
     // text node stays addressable so a replayed stream can be folded into it.
     if (turnContentEl) {
@@ -482,9 +492,23 @@ export function setupAgentPanel(opts: AgentPanelOpts): {
     logLine(kind === 'warn' ? 'warn' : 'info', 'agent notice: ' + text)
   }
 
-  function renderText(): void {
-    if (!liveText) return
-    liveText.el.innerHTML = renderAgentMarkdown(liveText.item.text)
+  function renderText(target: { item: TextItem; el: HTMLElement } | null = liveText): void {
+    if (!target) return
+    target.el.innerHTML = renderAgentMarkdown(target.item.text)
+  }
+
+  /** Draw the text block right now and drop any queued frame. Used for the
+   *  authoritative end-of-message text: requestAnimationFrame is throttled in
+   *  a background/occluded window, and a turn closing clears liveText before a
+   *  late frame could paint it. */
+  function renderTextNow(target: { item: TextItem; el: HTMLElement } | null = liveText): void {
+    if (!target) return
+    if (textRaf !== null) {
+      cancelAnimationFrame(textRaf)
+      textRaf = null
+    }
+    renderText(target)
+    messagesEl.scrollTop = messagesEl.scrollHeight
   }
 
   function scheduleTextRender(): void {
@@ -1157,23 +1181,31 @@ export function setupAgentPanel(opts: AgentPanelOpts): {
     if (type === 'message_end' || type === 'turn_end') {
       const msg = ev.message as
         | {
+            role?: string
             content?: unknown
             stopReason?: string
             errorMessage?: string
             usage?: Record<string, unknown>
           }
         | undefined
-      const full = extractText(msg?.content)
+      // message_end also fires for user and toolResult messages; only the
+      // assistant's finished message is answer text.
+      const isAssistant = msg?.role ? msg.role === 'assistant' : type === 'turn_end'
+      const full = isAssistant ? extractText(msg?.content) : ''
       if (full) {
-        if (liveText) {
-          if (full.length > liveText.item.text.length) {
-            liveText.item.text = full
-            scheduleTextRender()
-          }
-        } else if (betweenTurns) {
+        if (betweenTurns) {
           // The finished message, replayed after its turn was closed. Fold it
           // into the turn on screen rather than leaving a copy behind.
           foldLateText(full, type)
+        } else {
+          // Some streams deliver the answer only on the finished message (no
+          // text_delta/text_end). Previously liveText was null here and the
+          // text was dropped, leaving a turn with thinking and no output.
+          const text = liveText ?? ensureText()
+          if (text && full.length >= text.item.text.length) {
+            text.item.text = full
+            renderTextNow(text)
+          }
         }
       }
       const stop = msg?.stopReason ?? ''
@@ -1263,7 +1295,7 @@ export function setupAgentPanel(opts: AgentPanelOpts): {
       const text = ensureText()
       if (text && ame.content.length > text.item.text.length) {
         text.item.text = ame.content
-        scheduleTextRender()
+        renderTextNow(text)
       }
       return
     }

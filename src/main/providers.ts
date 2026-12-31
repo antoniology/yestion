@@ -324,7 +324,13 @@ async function writePiConfigNow(): Promise<{ agentDir: string; authPath: string;
         id: m.id,
         name: m.name || m.id,
         reasoning: m.reasoning,
-        input: (Object.keys(m.input) as (keyof ModelInputs)[]).filter((k) => m.input[k]),
+        // pi's models.json schema only allows "text" and "image" here. Passing
+        // an audio/video flag through invalidates the WHOLE models.json, so
+        // pi loads none of the custom providers and the agent fails with
+        // "No API key found for the selected model."
+        input: (Object.keys(m.input) as (keyof ModelInputs)[]).filter(
+          (k): k is 'text' | 'image' => (k === 'text' || k === 'image') && m.input[k]
+        ),
         contextWindow: m.contextWindow,
         maxTokens: m.maxTokens,
         ...(m.thinkingLevelMap ? { thinkingLevelMap: m.thinkingLevelMap } : {}),
