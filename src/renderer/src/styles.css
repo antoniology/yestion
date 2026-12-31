@@ -11303,17 +11303,22 @@ body {
   width: 24px;
   height: 24px;
   padding: 0;
-  border: 1px solid var(--hairline);
+  border: 0;
   border-radius: 6px;
-  background: var(--panel-bg);
-  color: var(--muted-2);
+  background: transparent;
+  color: var(--muted-3);
   line-height: 1;
   cursor: pointer;
-  transition: background 70ms ease, color 70ms ease, border-color 70ms ease;
+  transition: background 70ms ease, color 70ms ease;
 }
 .agent-action-btn svg { display: block; }
 .agent-action-btn:hover {
-  background: var(--elevated);
-  border-color: var(--border-strong);
+  background: var(--hover-bg);
   color: var(--text);
+}
+.agent-action-btn:focus-visible {
+  outline: none;
+  background: var(--hover-bg);
+  color: var(--text);
+  box-shadow: var(--shadow-focus);
 }
