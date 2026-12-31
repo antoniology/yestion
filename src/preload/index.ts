@@ -121,6 +121,14 @@ const api = {
   > => ipcRenderer.invoke('agent:sessions'),
   agentSessionMessages: (sessionPath: string): Promise<unknown[]> => ipcRenderer.invoke('agent:sessionMessages', sessionPath),
   agentSessionCurrent: (): Promise<string | null> => ipcRenderer.invoke('agent:sessionCurrent'),
+  agentSessionTouch: (sessionPath: string): Promise<unknown> => ipcRenderer.invoke('agent:sessionTouch', sessionPath),
+  agentSessionMeta: (sessionPath: string): Promise<{ permanent?: boolean; private?: boolean; lastUsed?: number }> =>
+    ipcRenderer.invoke('agent:sessionMeta', sessionPath),
+  agentSessionSetPermanent: (
+    sessionPath: string,
+    permanent: boolean
+  ): Promise<{ permanent?: boolean; private?: boolean; lastUsed?: number }> =>
+    ipcRenderer.invoke('agent:sessionSetPermanent', sessionPath, permanent),
   log: (entry: { level?: string; message: string }): Promise<boolean> => ipcRenderer.invoke('app:log', entry),
   providersList: (): Promise<unknown[]> => ipcRenderer.invoke('providers:list'),
   providersSave: (providers: unknown[]): Promise<boolean> => ipcRenderer.invoke('providers:save', { providers }),

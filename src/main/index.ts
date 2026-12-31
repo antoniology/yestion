@@ -93,6 +93,12 @@ import {
   type OneShotRequest
 } from './agent'
 import {
+  cleanupExpiredAgentSessions,
+  getAgentSessionMeta,
+  setAgentSessionPermanent,
+  touchAgentSession
+} from './agent-session-meta'
+import {
   getOrbState,
   getOrbMessages,
   runOrbCheckIn,
@@ -128,6 +134,22 @@ function broadcast(channel: string, payload?: unknown): void {
 function broadcastExcept(sender: Electron.WebContents, channel: string, payload?: unknown): void {
   for (const w of appWindows) {
     if (!w.isDestroyed() && w.webContents !== sender) w.webContents.send(channel, payload)
+  }
+}
+
+/** Tear down the live agent session. Called on workspace lock/switch — the
+ *  vault's working directory is about to be deleted, so a session still
+ *  rooted there would be pointing at nothing. */
+async function stopAgentSession(): Promise<void> {
+  const handle = agent
+  agent = null
+  if (handle) {
+    try {
+      await handle.dispose()
+    } catch {
+      /* already torn down */
+    }
+    broadcast('agent:stopped', true)
   }
 }
 /**
@@ -407,11 +429,10 @@ const watchWorkspace = (root: string): void => {
         const changed = [...pendingChanges]
         pendingChanges.clear()
         // Private workspaces: mirror edits (including the agent's) back into
-        // the encrypted container instead of telling the UI to re-read files.
-        if (currentVault()) {
-          if (changed.length > 0) scheduleVaultFlush()
-          return
-        }
+        // the encrypted container. The UI is still told about genuinely
+        // external changes below (it used to return early, so agent edits in a
+        // vault refreshed the container but never the sidebar or open page).
+        if (currentVault() && changed.length > 0) scheduleVaultFlush()
         for (const rel of changed) {
           // Our own save echoing back? Then there is nothing to refresh.
           const mine = selfWrites.get(rel)
@@ -894,6 +915,7 @@ function registerWorkspaceHandlers(): void {
   // Unlock (or switch to) a private workspace.
   ipcMain.handle('ws:unlock', async (event, payload: { path: string; password: string }) => {
     try {
+      await stopAgentSession()
       await closeVaultSession()
       const session = await openVaultSession(payload.path, payload.password)
       settingsStore.set('workspace', payload.path)
@@ -916,6 +938,7 @@ function registerWorkspaceHandlers(): void {
 
   ipcMain.handle('ws:lock', async (event) => {
     if (!currentVault()) return { ok: true }
+    await stopAgentSession()
     await closeVaultSession()
     stopWatching()
     broadcastExcept(event.sender, 'ws:workspace-changed')
@@ -937,6 +960,7 @@ function registerWorkspaceHandlers(): void {
   })
   ipcMain.handle('ws:switch', async (event, path: string) => {
     if (await isVault(path)) return { ok: false, private: true, message: 'This workspace needs its password.' }
+    await stopAgentSession()
     await closeVaultSession()
     settingsStore.set('workspace', path)
     stopWatching()
@@ -1359,16 +1383,19 @@ function registerAgentHandlers(): void {
     )
     const payload = startPayload()
     send('agent:started', payload)
+    void touchAgentSession(payload.sessionFile, { isPrivate: Boolean(currentVault()) })
     void logLine(`agent session ${settings.newSession ? 'new' : 'attach'} → ${payload.sessionFile ?? '(pending)'}`)
     return payload
   }
 
-  const requireWorkspace = (): string => {
-    if (currentVault()) {
-      throw new Error('The agent is unavailable in private workspaces (their files are encrypted on disk).')
-    }
+  const requireWorkspace = async (): Promise<string> => {
     const root = getWorkspace()
     if (!root) throw new Error('Choose a workspace folder first')
+    // A locked vault's configured path is its encrypted container, not the
+    // decrypted working copy. Refuse until it is unlocked.
+    if (!currentVault() && (await isVault(root))) {
+      throw new Error('Unlock the private workspace before using the agent.')
+    }
     return root
   }
 
@@ -1430,11 +1457,12 @@ function registerAgentHandlers(): void {
   }
 
   ipcMain.handle('agent:start', async (_e, settings: AgentSettings) => {
-    const root = requireWorkspace()
+    const root = await requireWorkspace()
     // Same settings and a live session? Reuse it — restarting per message is
     // what made the agent forget the conversation.
     if (agent && agentSettings && JSON.stringify(agentSettings) === JSON.stringify(settings)) {
       const payload = startPayload()
+      void touchAgentSession(payload.sessionFile, { isPrivate: Boolean(currentVault()) })
       send('agent:started', payload)
       return payload
     }
@@ -1445,10 +1473,11 @@ function registerAgentHandlers(): void {
   // this in a single handler means the renderer never has to guess the agent's
   // state (a stop-then-start pair raced with in-flight prompts).
   ipcMain.handle('agent:resume', async (_e, settings: AgentSettings) => {
-    const root = requireWorkspace()
+    const root = await requireWorkspace()
     if (!settings.sessionFile) throw new Error('No conversation to resume')
     if (agent && agent.sessionFile() === settings.sessionFile) {
       const payload = startPayload()
+      void touchAgentSession(payload.sessionFile, { isPrivate: Boolean(currentVault()) })
       send('agent:started', payload)
       return payload
     }
@@ -1464,6 +1493,7 @@ function registerAgentHandlers(): void {
       images?: { data: string; mimeType: string }[]
     ) => {
       if (!agent) throw new Error('Agent is not running')
+      void touchAgentSession(agent.sessionFile(), { isPrivate: Boolean(currentVault()) })
       const withContext = context && context.title
         ? `[User is viewing the page "${context.title}" (${context.relPath}) in Yestion right now.]\n\n${text}`
         : text
@@ -1567,6 +1597,7 @@ function registerAgentHandlers(): void {
   )
 
   ipcMain.handle('agent:sessions', async () => {
+    await sweepExpiredAgentSessions()
     const root = getWorkspace()
     if (!root) return []
     return listAgentSessions(root)
@@ -1578,6 +1609,20 @@ function registerAgentHandlers(): void {
 
   ipcMain.handle('agent:sessionCurrent', async () => {
     return agent?.sessionFile() ?? null
+  })
+
+  // A session was opened/shown in the panel — counts as use, so an idle but
+  // open conversation isn't deleted out from under the user.
+  ipcMain.handle('agent:sessionTouch', async (_e, sessionPath: string) => {
+    return touchAgentSession(sessionPath)
+  })
+
+  ipcMain.handle('agent:sessionMeta', async (_e, sessionPath: string) => {
+    return getAgentSessionMeta(sessionPath)
+  })
+
+  ipcMain.handle('agent:sessionSetPermanent', async (_e, sessionPath: string, permanent: boolean) => {
+    return setAgentSessionPermanent(sessionPath, permanent)
   })
 
   // Native context menu for pages / PDFs / files in the sidebar and tab strip.
@@ -1694,10 +1739,7 @@ function registerAgentHandlers(): void {
   })
 
   ipcMain.handle('agent:stop', async () => {
-    if (agent) {
-      await agent.dispose()
-      agent = null
-    }
+    await stopAgentSession()
     send('agent:stopped', true)
   })
 }
@@ -1833,6 +1875,19 @@ function registerCalendarHandlers(): void {
   startCalendarNotifications(getWorkspace, () => Boolean(currentVault()))
 }
 
+/** Remove private-workspace sessions idle for more than 24h (unless marked
+ *  permanent). The live session is always protected. */
+async function sweepExpiredAgentSessions(): Promise<void> {
+  try {
+    const deleted = await cleanupExpiredAgentSessions([agent?.sessionFile()])
+    if (deleted.length > 0) {
+      void logLine(`agent sessions: auto-deleted ${deleted.length} idle private session(s)`)
+    }
+  } catch (err) {
+    void logLine(`agent sessions: cleanup failed: ${String((err as Error)?.message ?? err)}`, 'warn')
+  }
+}
+
 app.on('before-quit', (event) => {
   stopOrbScheduler()
   stopCalendarNotifications()
@@ -1913,6 +1968,12 @@ app.whenReady().then(() => {
     // external/agent edits after a workspace switch.
     ensureWatching(getWorkspace())
   })
+
+  // Private-workspace sessions expire 24h after their last use unless the
+  // user marks them permanent.
+  void sweepExpiredAgentSessions()
+  const sweepTimer = setInterval(() => void sweepExpiredAgentSessions(), 15 * 60 * 1000)
+  sweepTimer.unref?.()
 })
 
 app.on('window-all-closed', () => {

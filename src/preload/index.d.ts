@@ -118,6 +118,12 @@ export interface Api {
   >
   agentSessionMessages: (sessionPath: string) => Promise<unknown[]>
   agentSessionCurrent: () => Promise<string | null>
+  agentSessionTouch: (sessionPath: string) => Promise<unknown>
+  agentSessionMeta: (sessionPath: string) => Promise<{ permanent?: boolean; private?: boolean; lastUsed?: number }>
+  agentSessionSetPermanent: (
+    sessionPath: string,
+    permanent: boolean
+  ) => Promise<{ permanent?: boolean; private?: boolean; lastUsed?: number }>
   log: (entry: { level?: string; message: string }) => Promise<boolean>
   providersList: () => Promise<
     {

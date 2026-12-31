@@ -117,6 +117,11 @@ export function setupAgentPanel(opts: AgentPanelOpts): {
   historyBtn?.addEventListener('click', () => void openRecent(historyBtn))
   const newBtn = document.getElementById('agent-new') as HTMLButtonElement | null
   newBtn?.addEventListener('click', () => void openRecent(newBtn))
+  // Private workspaces: sessions auto-delete 24h after last use unless the
+  // user ticks "Permanent session" for the conversation on screen.
+  const retentionEl = document.getElementById('agent-session-retention') as HTMLElement | null
+  const permanentBox = document.getElementById('agent-permanent-box') as HTMLInputElement | null
+  let retentionBusy = false
 
   // ---- context usage stats (shown at the top of the panel) ----
   const statsEl = document.getElementById('agent-stats') as HTMLElement | null
@@ -779,6 +784,52 @@ export function setupAgentPanel(opts: AgentPanelOpts): {
     return out
   }
 
+  async function refreshRetention(): Promise<void> {
+    if (!retentionEl || !permanentBox) return
+    let isPrivate = false
+    try {
+      isPrivate = !!(await window.api.wsGet()).private
+    } catch {
+      /* status unavailable; keep hidden */
+    }
+    retentionEl.hidden = !isPrivate
+    if (!isPrivate) {
+      permanentBox.checked = false
+      return
+    }
+    const path = shownSessionFile ?? currentSessionFile
+    if (!path) {
+      permanentBox.checked = false
+      permanentBox.disabled = true
+      return
+    }
+    permanentBox.disabled = false
+    try {
+      const meta = await window.api.agentSessionMeta(path)
+      if (path === (shownSessionFile ?? currentSessionFile)) permanentBox.checked = !!meta.permanent
+    } catch {
+      /* leave whatever is shown */
+    }
+  }
+
+  permanentBox?.addEventListener('change', () => {
+    const path = shownSessionFile ?? currentSessionFile
+    if (!path) {
+      permanentBox.checked = false
+      return
+    }
+    if (retentionBusy) return
+    retentionBusy = true
+    void window.api
+      .agentSessionSetPermanent(path, permanentBox.checked)
+      .catch((err) => {
+        logLine('warn', `agent session permanent toggle failed: ${String((err as Error)?.message ?? err)}`)
+      })
+      .finally(() => {
+        retentionBusy = false
+      })
+  })
+
   /**
    * Mirror a session's messages into the panel and return how many there were.
    * The context gauge is seeded from the newest usage the session carries.
@@ -801,6 +852,10 @@ export function setupAgentPanel(opts: AgentPanelOpts): {
       }
     }
     shownSessionFile = path
+    // Opening a conversation counts as usage for the 24-hour private-session
+    // retention clock.
+    void window.api.agentSessionTouch(path)
+    void refreshRetention()
     updateStats()
     updateSessionNotice()
     renderHistory()
@@ -850,6 +905,7 @@ export function setupAgentPanel(opts: AgentPanelOpts): {
     agentReady = true
     await rememberSession(currentSessionFile)
     updateSessionNotice()
+    void refreshRetention()
   }
 
   /**
@@ -915,6 +971,7 @@ export function setupAgentPanel(opts: AgentPanelOpts): {
       agentReady = true
       await rememberSession(currentSessionFile)
       updateSessionNotice()
+      void refreshRetention()
       if (count === 0) addMsg('assistant', 'Resumed that conversation — it is empty so far.')
     } catch (err) {
       logLine('error', 'resume failed: ' + String((err as Error).message ?? err))
@@ -943,6 +1000,7 @@ export function setupAgentPanel(opts: AgentPanelOpts): {
     clearTranscript()
     await rememberSession(currentSessionFile)
     updateSessionNotice()
+    void refreshRetention()
   }
 
   async function openRecent(anchor: HTMLElement): Promise<void> {
@@ -1818,6 +1876,7 @@ export function setupAgentPanel(opts: AgentPanelOpts): {
     }
   }
   void reopenRemembered()
+  void refreshRetention()
 
   return {
     restart: async () => {
@@ -1853,6 +1912,7 @@ export function setupAgentPanel(opts: AgentPanelOpts): {
       clearTranscript()
       updateSessionNotice()
       await reopenRemembered()
+      void refreshRetention()
     },
     /**
      * Close the panel's own floating bits — the recent-conversations popover

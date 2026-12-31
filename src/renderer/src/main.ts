@@ -5099,6 +5099,11 @@ async function initWorkspace(): Promise<void> {
   if (info.locked && info.displayPath) {
     // Encrypted workspace that hasn't been unlocked in this run.
     pageCache.clear() // never keep decrypted pages resident once locked
+    const agentToggleLocked = document.getElementById('toggle-agent-btn') as HTMLButtonElement | null
+    if (agentToggleLocked) {
+      agentToggleLocked.disabled = true
+      agentToggleLocked.title = 'Unlock the private workspace to use the agent'
+    }
     const lockedView = document.getElementById('locked-view') as HTMLElement
     ;(document.getElementById('locked-title') as HTMLElement).textContent = info.displayPath.split('/').pop()?.replace(/^\./, '').replace(/\.yestion$/, '') || 'Private workspace'
     lockedView.hidden = false
@@ -5121,16 +5126,12 @@ async function initWorkspace(): Promise<void> {
   wsIconEl.innerHTML = iconSvg(isPrivate ? 'lock' : 'folder', 16)
   lockBtn.hidden = !isPrivate
   ;(document.getElementById('workspace-switcher') as HTMLButtonElement).title = display
-  // The agent can't read an encrypted workspace; make that visible instead of
-  // failing on the first prompt.
+  // The agent works in private workspaces too: it operates on the decrypted
+  // working copy while unlocked, and the file watcher re-encrypts its edits.
   const agentToggle = document.getElementById('toggle-agent-btn') as HTMLButtonElement | null
   if (agentToggle) {
-    agentToggle.disabled = isPrivate
-    agentToggle.title = isPrivate ? 'The agent is unavailable in private workspaces' : 'Toggle agent panel'
-  }
-  if (isPrivate && !(document.getElementById('agent-panel') as HTMLElement).hidden) {
-    ;(document.getElementById('agent-panel') as HTMLElement).hidden = true
-    await restartAgentPanel?.()
+    agentToggle.disabled = false
+    agentToggle.title = 'Toggle agent panel'
   }
   welcomeEl.hidden = true
   emptyStateEl.hidden = true
