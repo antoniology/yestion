@@ -11250,3 +11250,39 @@ body {
   border-color: color-mix(in srgb, var(--accent) 55%, var(--hairline));
   box-shadow: var(--shadow-focus);
 }
+
+/* Agent panel header: fit the face button, Chat/Orb tabs and the action
+   cluster even at the panel's narrowest width; the new-chat "+" used to be
+   clipped past the right edge once the face button was added. */
+.agent-top {
+  min-width: 0;
+  gap: 5px;
+  padding: 8px;
+}
+.agent-top > * { flex-shrink: 0; }
+.agent-top .agent-face-btn {
+  width: 24px;
+  height: 24px;
+}
+.agent-top .agent-face-btn .agent-face { width: 18px; height: 18px; }
+.agent-top .agent-stats {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.agent-top .agent-top-actions {
+  flex: 0 0 auto;
+  gap: 2px;
+  min-width: 0;
+}
+.agent-top .agent-top-actions .icon-btn {
+  width: 25px;
+  height: 25px;
+  padding: 0;
+}
+.agent-top .agent-new-btn {
+  height: 25px;
+  margin-left: 3px;
+  padding: 0 7px;
+  gap: 4px;
+  flex: 0 0 auto;
+}

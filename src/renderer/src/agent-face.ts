@@ -7,7 +7,7 @@
 // ---------------------------------------------------------------------------
 
 export type AgentEyeStyle = 'open' | 'happy' | 'wink' | 'sleepy' | 'wide'
-export type AgentGaze = 'center' | 'left' | 'right' | 'up' | 'down'
+export type AgentGaze = 'center' | 'left' | 'right' | 'up' | 'down' | 'crossed'
 export type AgentMouthStyle = 'smile' | 'grin' | 'flat' | 'smirk' | 'open' | 'frown'
 
 export interface AgentFaceConfig {
@@ -35,7 +35,8 @@ export const FACE_GAZE_OPTIONS: { value: AgentGaze; label: string }[] = [
   { value: 'left', label: 'Looking left' },
   { value: 'right', label: 'Looking right' },
   { value: 'up', label: 'Looking up' },
-  { value: 'down', label: 'Looking down' }
+  { value: 'down', label: 'Looking down' },
+  { value: 'crossed', label: 'Cross-eyed (斗鸡眼)' }
 ]
 
 export const FACE_MOUTH_OPTIONS: { value: AgentMouthStyle; label: string }[] = [
@@ -75,7 +76,9 @@ const GAZE_OFFSET: Record<AgentGaze, [number, number]> = {
   left: [-0.8, 0],
   right: [0.8, 0],
   up: [0, -0.7],
-  down: [0, 0.7]
+  down: [0, 0.7],
+  // Cross-eyed: each pupil points inward toward the Y stem (斗鸡眼).
+  crossed: [0.95, 0.2]
 }
 
 function eyeSvg(cx: number, cy: number, style: AgentEyeStyle, gaze: AgentGaze, side: 'left' | 'right'): string {
@@ -88,7 +91,9 @@ function eyeSvg(cx: number, cy: number, style: AgentEyeStyle, gaze: AgentGaze, s
   const wide = style === 'wide'
   const r = wide ? 2.65 : 2.05
   const pr = wide ? 1.05 : 0.95
-  const [gx, gy] = GAZE_OFFSET[gaze]
+  const [ox, oy] = GAZE_OFFSET[gaze]
+  const gx = gaze === 'crossed' ? (side === 'left' ? ox : -ox) : ox
+  const gy = oy
   const scale = wide ? 1.05 : 1
   return (
     `<circle class="af-eye" cx="${cx}" cy="${cy}" r="${r}" />` +
