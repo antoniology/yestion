@@ -11297,18 +11297,21 @@ body {
 }
 .agent-action-btn {
   appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
   border: 1px solid var(--hairline);
   border-radius: 6px;
   background: var(--panel-bg);
   color: var(--muted-2);
-  padding: 2px 7px;
-  font-family: inherit;
-  font-size: 10.5px;
-  font-weight: 550;
-  line-height: 1.35;
+  line-height: 1;
   cursor: pointer;
   transition: background 70ms ease, color 70ms ease, border-color 70ms ease;
 }
+.agent-action-btn svg { display: block; }
 .agent-action-btn:hover {
   background: var(--elevated);
   border-color: var(--border-strong);

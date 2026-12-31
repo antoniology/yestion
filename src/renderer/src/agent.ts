@@ -1212,21 +1212,42 @@ export function setupAgentPanel(opts: AgentPanelOpts): {
     if (!msg.entryId || !msg.userEntryId || !hasVisibleText(msg)) return
     const bar = document.createElement('div')
     bar.className = 'agent-actions'
-    const add = (label: string, title: string, run: () => void): void => {
+    const icon = (paths: string): string =>
+      `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`
+    const add = (label: string, title: string, markup: string, run: () => void): void => {
       const b = document.createElement('button')
       b.type = 'button'
       b.className = 'agent-action-btn'
-      b.textContent = label
       b.title = title
+      b.setAttribute('aria-label', label)
+      b.innerHTML = markup
       b.addEventListener('click', (e) => {
         e.stopPropagation()
         run()
       })
       bar.appendChild(b)
     }
-    add('Retry', 'Regenerate this response', () => void retryOutput(msg))
-    add('Revert', 'Rewind to before this prompt and put it back in the composer', () => void revertOutput(msg))
-    add('Branch', 'Fork the conversation from this response into a new session', () => void branchOutput(msg))
+    add(
+      'Retry',
+      'Retry — regenerate this response',
+      icon('<path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 3.8v4.7h-4.7"/>'),
+      () => void retryOutput(msg)
+    )
+    add(
+      'Revert',
+      'Revert — rewind to before this prompt and put it back in the composer',
+      icon('<path d="M9.2 6.6 4.4 11.4l4.8 4.8"/><path d="M4.4 11.4h8.4a5.8 5.8 0 0 1 5.8 5.8v1.2"/>'),
+      () => void revertOutput(msg)
+    )
+    add(
+      'Branch',
+      'Branch — fork the conversation from this response into a new session',
+      icon(
+        '<path d="M3.8 12h4.4c2.3 0 3.9-.9 5.4-2.6l4.4-4.8"/><path d="M14.2 4.6H18v3.8"/>' +
+          '<path d="M8.2 12c2.3 0 3.9.9 5.4 2.6l4.4 4.8"/><path d="M14.2 19.4H18v-3.8"/>'
+      ),
+      () => void branchOutput(msg)
+    )
     contentEl.appendChild(bar)
   }
 
