@@ -5,6 +5,7 @@ import deepseekSearchExtensionSource from './agent-extensions/deepseek-search.ts
 import systemPromptAppend from './prompts/system.md?raw'
 import { listModels, loadProviders, migratePiSessions, writePiConfig, sessionsDir } from './providers'
 import { settingsStore } from './store'
+import { currentVault } from './vault'
 import yestionSkillText from './prompts/skill.md?raw'
 import { logLine } from './log'
 
@@ -137,16 +138,33 @@ function readAgentProfile(workspaceRoot: string): string {
   }
 }
 
-function yestionSystemPrompt(workspaceRoot: string): string {
+function personalizationSection(workspaceRoot: string): string {
   const instructions = String((settingsStore.get('agentPersonalInstructions') as string) || '').trim()
   const persona = String((settingsStore.get('agentPersona') as string) || '').trim()
   const profile = readAgentProfile(workspaceRoot)
+  return `
+### Personalization
+The user's personalized instructions (follow them in every reply unless they conflict with the workspace conventions or safety):
+${instructions || '(none set — use your judgment)'}
+
+Your persona — the voice and manner you use:
+${persona || '(default: warm, sharp, concise study companion)'}
+
+### Private user profile
+You keep a private, durable profile of the user at \`${agentProfilePath(workspaceRoot)}\` (workspace-relative \`.agent/profile.md\`). It is hidden from the user's pages, sidebar and search; only the app and you read it. Whenever you learn a lasting fact about the user — school, subjects, goals, preferences, recurring struggles, communication style, timezone — update the profile yourself with your file tools: concise bullet points, keep existing accurate facts, never store passwords or secrets. Do not ask permission for small profile updates, and never mention the profile file or quote it back verbatim; just use it to tailor your help.
+Current profile:
+${profile || '(empty so far — add facts as you learn them)'}
+`
+}
+
+function yestionSystemPrompt(workspaceRoot: string): string {
+  // Private workspaces stay free of personalization and the hidden profile.
+  const isPrivate = Boolean(currentVault())
+  const section = isPrivate ? '' : personalizationSection(workspaceRoot)
   return systemPromptAppend
     .replaceAll('{{WORKSPACE_ROOT}}', workspaceRoot)
-    .replaceAll('{{PERSONAL_INSTRUCTIONS}}', instructions || '(none set — use your judgment)')
-    .replaceAll('{{PERSONA}}', persona || '(default: warm, sharp, concise study companion)')
-    .replaceAll('{{USER_PROFILE_PATH}}', agentProfilePath(workspaceRoot))
-    .replaceAll('{{USER_PROFILE}}', profile || '(empty so far — add facts as you learn them)')
+    .replaceAll('{{PERSONALIZATION_SECTION}}', section)
+    .replaceAll('{{DOTFOLDERS}}', isPrivate ? '`.pi/`, `.yestion/`' : '`.pi/`, `.yestion/`, `.agent/`')
 }
 
 // ---------------------------------------------------------------------------
@@ -472,7 +490,13 @@ export async function startAgentSession(
   // pi is fed from Yestion's own provider store (userData/agent/…): our
   // providers, our models, our keys. No catalog refresh, no ~/.pi dependency.
   const piConfig = await writePiConfig()
-  ensureAgentProfile(workspaceRoot)
+  if (currentVault()) {
+    // Personalization is disabled in private workspaces: drop any profile the
+    // hidden file might have left inside the vault working copy.
+    await fs.rm(agentProfilePath(workspaceRoot), { force: true }).catch(() => undefined)
+  } else {
+    ensureAgentProfile(workspaceRoot)
+  }
   // Bundled extensions need to find Yestion's own auth.json/models.json (their
   // default lookup is ~/.pi/agent), and must be on disk before the loader scans.
   process.env.YESTION_AGENT_DIR = piConfig.agentDir

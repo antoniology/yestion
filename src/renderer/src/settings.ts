@@ -763,8 +763,10 @@ export function setupSettings(opts: SettingsOpts): { show: () => void; close: ()
   }
 
   async function load(): Promise<void> {
-    const w = (await window.api.wsGet()).workspace
-    workspacePathEl.textContent = w ?? 'No workspace'
+    const info = await window.api.wsGet()
+    workspacePathEl.textContent = info.workspace ?? 'No workspace'
+    const personalizationGroup = document.getElementById('settings-personalization-group')
+    if (personalizationGroup) personalizationGroup.hidden = Boolean(info.private)
     themeSelect.value = ((await window.api.getSettings('theme')) as string) || 'system'
     paintPresets()
     renderKeybinds()
