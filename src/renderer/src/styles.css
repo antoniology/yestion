@@ -2992,7 +2992,9 @@ body.resizing-h {
 
 .agent-msg-user {
   background: var(--user-bubble);
-  color: var(--accent-ink);
+  /* --accent-ink is the white-on-accent ink; on the pale user bubble it was
+     white-on-light-grey in light themes (and dark-on-dark in dark ones). */
+  color: var(--text);
   border-bottom-right-radius: 4px;
   white-space: pre-wrap;
 }
@@ -8052,10 +8054,11 @@ body {
 }
 
 .titlebar .tab-bar {
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   min-width: 0;
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 2px;
   padding: 0;
   margin: 0;
@@ -8069,7 +8072,12 @@ body {
 
 .titlebar .tab {
   height: 26px;
+  /* Shrink to fit every open tab in the strip instead of letting the tail of
+     the strip scroll out of sight behind the cycle shortcuts. */
+  flex: 0 1 auto;
+  min-width: 44px;
   max-width: 190px;
+  overflow: hidden;
   padding: 0 9px;
   display: inline-flex;
   align-items: center;
@@ -8093,7 +8101,15 @@ body {
 
 .titlebar .tab.in-split { color: var(--accent); }
 
-.titlebar .tab-icon { font-size: 12px; opacity: 0.9; }
+.titlebar .tab-icon { flex: 0 0 auto; font-size: 12px; opacity: 0.9; }
+
+.titlebar .tab-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 .titlebar .tab-close {
   width: 15px;

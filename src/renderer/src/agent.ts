@@ -702,6 +702,13 @@ export function setupAgentPanel(opts: AgentPanelOpts): {
   }
 
   /** Turn stored pi messages into the panel's transcript model. */
+  /** The main process prepends a page-context note to the text the model
+   *  receives; it is not part of what the user typed and must never show up in
+   *  the conversation when a session is reopened. */
+  function stripViewingBanner(text: string): string {
+    return text.replace(/^\[User is viewing the page[\s\S]*? in Yestion right now\.\]\s*/i, '')
+  }
+
   function messagesToHistory(messages: unknown[]): ChatMsg[] {
     const out: ChatMsg[] = []
     let turn: ChatMsg | null = null
@@ -743,7 +750,7 @@ export function setupAgentPanel(opts: AgentPanelOpts): {
         isError?: boolean
       }
       if (m.role === 'user') {
-        out.push({ role: 'user', text: textOf(m.content), images: imagesOf(m.content) })
+        out.push({ role: 'user', text: stripViewingBanner(textOf(m.content)), images: imagesOf(m.content) })
         turn = null
         toolsItem = null
       } else if (m.role === 'assistant') {
