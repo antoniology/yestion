@@ -44,6 +44,7 @@ export const FLOAT_SELECTOR = [
   '.agent-slash-menu',
   '.emoji-picker',
   '.agent-recent-pop',
+  '.agent-face-pop',
   '.export-menu',
   '.page-view-menu',
   '.page-pill-menu',

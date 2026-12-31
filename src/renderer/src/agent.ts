@@ -1,20 +1,30 @@
 import { renderAgentMarkdown } from './agent-markdown'
 import { anchorFloat } from './floats'
-import { iconEl, iconSvg, type IconName } from './icons'
+import { iconEl, type IconName } from './icons'
+import {
+  agentFaceSvg,
+  DEFAULT_AGENT_FACE,
+  FACE_EYE_OPTIONS,
+  FACE_GAZE_OPTIONS,
+  FACE_MOUTH_OPTIONS,
+  normalizeAgentFace,
+  type AgentFaceConfig
+} from './agent-face'
 
-/**
- * The agent's mark, in place of the ✨ it used to wear on every message. Same
- * slot, same 24px circle — line art that inherits the panel's colour instead of
- * a colour emoji repeated down the whole conversation.
- */
+/** The agent's avatar: a smiley face around Yestion's Y, customisable from
+ *  the face button in the panel header. */
+let currentFace: AgentFaceConfig = { ...DEFAULT_AGENT_FACE }
+
 function agentAvatarEl(): HTMLDivElement {
   const a = document.createElement('div')
   a.className = 'agent-avatar'
-  a.replaceChildren(iconEl('sparkle', 12))
+  a.innerHTML = agentFaceSvg(currentFace, 20)
   return a
 }
 
-const AGENT_AVATAR_HTML = '<div class="agent-avatar">' + iconSvg('sparkle', 12) + '</div>'
+function AGENT_AVATAR_HTML(): string {
+  return '<div class="agent-avatar">' + agentFaceSvg(currentFace, 20) + '</div>'
+}
 
 export interface AgentPanelOpts {
   getContext?: () => { title: string; relPath: string } | null
@@ -117,6 +127,92 @@ export function setupAgentPanel(opts: AgentPanelOpts): {
   historyBtn?.addEventListener('click', () => void openRecent(historyBtn))
   const newBtn = document.getElementById('agent-new') as HTMLButtonElement | null
   newBtn?.addEventListener('click', () => void openRecent(newBtn))
+
+  // ---- agent face customiser ------------------------------------------------
+  const faceBtn = document.getElementById('agent-face-btn') as HTMLButtonElement | null
+  let facePop: HTMLElement | null = null
+  function paintFace(): void {
+    if (faceBtn) faceBtn.innerHTML = agentFaceSvg(currentFace, 20)
+    for (const el of Array.from(document.querySelectorAll('.agent-avatar'))) {
+      el.innerHTML = agentFaceSvg(currentFace, 20)
+    }
+    for (const el of Array.from(document.querySelectorAll('.agent-empty-icon'))) {
+      if (el.querySelector('.agent-face')) el.innerHTML = agentFaceSvg(currentFace, 52)
+    }
+    for (const el of Array.from(document.querySelectorAll('.agent-face-preview'))) {
+      el.innerHTML = agentFaceSvg(currentFace, 50)
+    }
+  }
+  function setFace(patch: Partial<AgentFaceConfig>): void {
+    currentFace = normalizeAgentFace({ ...currentFace, ...patch })
+    paintFace()
+    void window.api.setSettings('agentFace', currentFace)
+    for (const el of Array.from(document.querySelectorAll<HTMLSelectElement>('#agent-face-pop select[data-face]'))) {
+      const k = el.dataset.face as keyof AgentFaceConfig
+      el.value = currentFace[k]
+    }
+  }
+  function openFacePop(anchor: HTMLElement): void {
+    if (facePop) {
+      facePop.remove()
+      facePop = null
+      return
+    }
+    const pop = document.createElement('div')
+    pop.id = 'agent-face-pop'
+    pop.className = 'agent-face-pop'
+    const head = document.createElement('div')
+    head.className = 'aff-head'
+    const title = document.createElement('span')
+    title.textContent = 'Agent face'
+    const reset = document.createElement('button')
+    reset.type = 'button'
+    reset.className = 'aff-reset'
+    reset.textContent = 'Reset'
+    reset.addEventListener('click', () => setFace({ ...DEFAULT_AGENT_FACE }))
+    head.append(title, reset)
+    const preview = document.createElement('div')
+    preview.className = 'agent-face-preview'
+    preview.innerHTML = agentFaceSvg(currentFace, 50)
+    pop.append(head, preview)
+    const rows: [keyof AgentFaceConfig, string, { value: string; label: string }[]][] = [
+      ['eyes', 'Eyes', FACE_EYE_OPTIONS],
+      ['gaze', 'Gaze', FACE_GAZE_OPTIONS],
+      ['mouth', 'Mouth', FACE_MOUTH_OPTIONS]
+    ]
+    for (const [key, label, options] of rows) {
+      const row = document.createElement('label')
+      row.className = 'aff-row'
+      const span = document.createElement('span')
+      span.textContent = label
+      const sel = document.createElement('select')
+      sel.dataset.face = key
+      for (const opt of options) {
+        const o = document.createElement('option')
+        o.value = opt.value
+        o.textContent = opt.label
+        sel.appendChild(o)
+      }
+      sel.value = currentFace[key]
+      sel.addEventListener('change', () => setFace({ [key]: sel.value } as Partial<AgentFaceConfig>))
+      row.append(span, sel)
+      pop.appendChild(row)
+    }
+    document.body.appendChild(pop)
+    anchorFloat(pop, anchor)
+    const rect = anchor.getBoundingClientRect()
+    pop.style.position = 'fixed'
+    pop.style.top = Math.round(rect.bottom + 6) + 'px'
+    pop.style.left = Math.round(Math.max(8, Math.min(window.innerWidth - 250, rect.left - 8))) + 'px'
+    facePop = pop
+  }
+  faceBtn?.addEventListener('click', () => openFacePop(faceBtn))
+  paintFace()
+  void window.api.getSettings('agentFace').then((value) => {
+    currentFace = normalizeAgentFace(value)
+    paintFace()
+  })
+
   // Private workspaces: sessions auto-delete 24h after last use unless the
   // user ticks "Permanent session" for the conversation on screen.
   const retentionEl = document.getElementById('agent-session-retention') as HTMLElement | null
@@ -531,7 +627,7 @@ export function setupAgentPanel(opts: AgentPanelOpts): {
       typingEl = document.createElement('div')
       typingEl.className = 'agent-row agent-row-assistant'
       typingEl.innerHTML =
-        AGENT_AVATAR_HTML +
+        AGENT_AVATAR_HTML() +
         '<div class="agent-msg agent-msg-assistant agent-typing"><span></span><span></span><span></span></div>'
       messagesEl.appendChild(typingEl)
       messagesEl.scrollTop = messagesEl.scrollHeight
@@ -665,7 +761,7 @@ export function setupAgentPanel(opts: AgentPanelOpts): {
     const wrap = document.createElement('div')
     wrap.className = 'agent-empty-wrap'
     wrap.innerHTML = `
-      <div class="agent-empty-icon">${iconSvg('sparkle', 28, 1.5)}</div>
+      <div class="agent-empty-icon">${agentFaceSvg(currentFace, 52)}</div>
       <div class="agent-empty-sub">Runs pi inside this workspace — it can read, draft and edit your pages.</div>
       <div class="agent-suggestions"></div>`
     const chips = wrap.querySelector('.agent-suggestions') as HTMLElement
@@ -1112,7 +1208,7 @@ export function setupAgentPanel(opts: AgentPanelOpts): {
       } else if (msg.text) {
         const wrap = document.createElement('div')
         wrap.className = 'agent-row agent-row-assistant'
-        wrap.innerHTML = AGENT_AVATAR_HTML
+        wrap.innerHTML = AGENT_AVATAR_HTML()
         const content = document.createElement('div')
         content.className = 'agent-turn'
         const el = document.createElement('div')
@@ -1393,8 +1489,9 @@ export function setupAgentPanel(opts: AgentPanelOpts): {
   window.api.onAgentStarted(({ model, contextWindow }) => {
     modelEl.textContent = model
     if (typeof contextWindow === 'number' && contextWindow > 0) agentCtxWindow = contextWindow
-    running = true
-    stopBtn.disabled = false
+    // Attaching a session is not a running turn: setting running=true here
+    // left the composer locked after any settings-triggered restart. send()
+    // and onAgentInjectedPrompt turn the running state on themselves.
     updateStats()
   })
 
@@ -1884,6 +1981,7 @@ export function setupAgentPanel(opts: AgentPanelOpts): {
   }
   void reopenRemembered()
   void refreshRetention()
+  if (history.length === 0 && messagesEl.childElementCount === 0) renderEmpty()
 
   return {
     restart: async () => {
@@ -1936,6 +2034,11 @@ export function setupAgentPanel(opts: AgentPanelOpts): {
       if (pop) {
         pop.remove()
         closed.push(pop)
+      }
+      if (facePop) {
+        closed.push(facePop)
+        facePop.remove()
+        facePop = null
       }
       if (!slashMenu.hidden) {
         hideSlash()

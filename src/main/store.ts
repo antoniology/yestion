@@ -16,6 +16,12 @@ export interface WorkspaceEntry {
   kind: 'plain' | 'private'
 }
 
+export interface AgentFaceSettings {
+  eyes: string
+  gaze: string
+  mouth: string
+}
+
 export interface Settings {
   workspace: string | null
   workspaces: WorkspaceEntry[]
@@ -25,6 +31,12 @@ export interface Settings {
   agentModel: string
   agentApiKey: string
   agentThinking: string
+  /** Free-form instructions applied to every agent session. */
+  agentPersonalInstructions: string
+  /** Voice / manner the agent should adopt. */
+  agentPersona: string
+  /** Customisation of the agent's smiley-Y avatar. */
+  agentFace: AgentFaceSettings
   sidebarOpen: boolean
   agentOpen: boolean
   sidebarWidth: number
@@ -50,6 +62,9 @@ const DEFAULTS: Settings = {
   agentModel: '',
   agentApiKey: '',
   agentThinking: 'max',
+  agentPersonalInstructions: '',
+  agentPersona: '',
+  agentFace: { eyes: 'open', gaze: 'center', mouth: 'smile' },
   sidebarOpen: true,
   agentOpen: false,
   sidebarWidth: 248,

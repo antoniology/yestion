@@ -474,6 +474,7 @@
 
       <aside id="agent-panel" class="agent-panel" hidden>
         <header class="agent-top">
+          <button id="agent-face-btn" type="button" class="agent-face-btn" title="Customize the agent's face" aria-label="Customize the agent's face"></button>
           <div class="agent-mode-tabs" role="tablist" aria-label="Assistant mode">
             <button id="agent-tab-chat" type="button" class="agent-mode-tab is-active" role="tab">Chat</button>
             <button id="agent-tab-orb" type="button" class="agent-mode-tab" role="tab">Orb <span id="orb-tab-dot" class="orb-tab-dot" hidden></span></button>
@@ -758,37 +759,18 @@
               <h3>Agent</h3>
               <p>The <code>pi</code> assistant runs in-process and handles the writing companion and AI exam marking.</p>
             </header>
-            <section class="settings-group" id="settings-providers-group">
-              <h3>Providers</h3>
-              <p class="muted small">
-                Keys are stored in your macOS keychain. Anything found in <code>~/.pi/agent</code> is imported on first run.
-              </p>
-              <div id="settings-providers" class="settings-list"></div>
-              <div class="settings-row">
-                <button id="settings-add-provider" class="btn small">Add provider</button>
-                <button id="settings-add-ollama" class="btn small">Add Ollama</button>
-                <button id="settings-import-pi" class="btn small">Import from ~/.pi/agent</button>
-              </div>
-            </section>
-
-            <section class="settings-group" id="settings-models-group">
-              <h3>Models</h3>
-              <p class="muted small">Only the models listed here appear in the app — nothing is fetched from a catalog.</p>
-              <div id="settings-models" class="settings-list"></div>
-              <div class="settings-row">
-                <button id="settings-add-model" class="btn small">Add model</button>
-                <button id="settings-import-ollama" class="btn small">Import from Ollama</button>
-              </div>
-            </section>
 
             <section class="settings-group" id="settings-agent-group">
-              <h3>Agent</h3>
+              <div class="settings-group-head">
+                <h3>Model</h3>
+                <p>The model and reasoning effort every new conversation starts with.</p>
+              </div>
               <div class="settings-row">
-                <label for="settings-default-model">Model</label>
+                <label for="settings-default-model">Default model</label>
                 <select id="settings-default-model"></select>
               </div>
               <div class="settings-row">
-                <label for="settings-thinking">Thinking</label>
+                <label for="settings-thinking">Thinking effort</label>
                 <select id="settings-thinking">
                   <option value="off">off</option>
                   <option value="minimal">minimal</option>
@@ -799,12 +781,60 @@
                   <option value="max">max</option>
                 </select>
               </div>
-              <div id="settings-status" class="muted small"></div>
+              <div id="settings-status" class="settings-status"></div>
+            </section>
+
+            <section class="settings-group" id="settings-personalization-group">
+              <div class="settings-group-head">
+                <h3>Personalization</h3>
+                <p>How the agent thinks about you and the voice it uses. Applied to every conversation.</p>
+              </div>
+              <label class="settings-field-block" for="settings-personal-instructions">
+                <span class="settings-field-label">Personalized instructions</span>
+                <span class="settings-field-hint">Standing notes for the agent — preferred language, exam board, notation, or how much detail you want.</span>
+                <textarea id="settings-personal-instructions" rows="3" placeholder="e.g. I'm in IB Year 1; explain using exam mark-scheme language and British spelling."></textarea>
+              </label>
+              <label class="settings-field-block" for="settings-persona">
+                <span class="settings-field-label">Persona</span>
+                <span class="settings-field-hint">The assistant’s voice and manner — a patient tutor, a terse examiner, a study coach.</span>
+                <textarea id="settings-persona" rows="2" placeholder="e.g. A patient but demanding IB tutor who asks one checking question at a time."></textarea>
+              </label>
+              <div class="settings-note">
+                <div class="settings-note-title">Private user profile</div>
+                <p>The agent also keeps a hidden profile of you in this workspace and updates it as it learns about you. It never appears as a page, in search, or in the sidebar, and stays inside the workspace (encrypted when private).</p>
+              </div>
+            </section>
+
+            <section class="settings-group" id="settings-providers-group">
+              <div class="settings-group-head">
+                <h3>Providers</h3>
+                <p>Keys are stored in your macOS keychain. Anything found in <code>~/.pi/agent</code> is imported on first run.</p>
+              </div>
+              <div id="settings-providers" class="settings-list"></div>
+              <div class="settings-row settings-button-row">
+                <button id="settings-add-provider" class="btn small">Add provider</button>
+                <button id="settings-add-ollama" class="btn small">Add Ollama</button>
+                <button id="settings-import-pi" class="btn small">Import from ~/.pi/agent</button>
+              </div>
+            </section>
+
+            <section class="settings-group" id="settings-models-group">
+              <div class="settings-group-head">
+                <h3>Models</h3>
+                <p>Only the models listed here appear in the app — nothing is fetched from a catalog.</p>
+              </div>
+              <div id="settings-models" class="settings-list"></div>
+              <div class="settings-row settings-button-row">
+                <button id="settings-add-model" class="btn small">Add model</button>
+                <button id="settings-import-ollama" class="btn small">Import from Ollama</button>
+              </div>
             </section>
 
             <section class="settings-group" id="settings-orb-group">
-              <h3>Daily Orb</h3>
-              <p class="muted small">An always-on daily study agent that briefs your Daily note and queues edits for approval.</p>
+              <div class="settings-group-head">
+                <h3>Daily Orb</h3>
+                <p>An always-on daily study agent that briefs your Daily note and queues edits for approval.</p>
+              </div>
               <div class="settings-row">
                 <label for="settings-orb-enabled">Daily check-in</label>
                 <input type="checkbox" id="settings-orb-enabled" />
@@ -828,7 +858,7 @@
             <section class="settings-group">
               <div class="settings-row">
                 <span>Version</span>
-                <span class="muted">1.0.0</span>
+                <span class="muted">1.2.0</span>
               </div>
               <div class="settings-row">
                 <span>Data</span>

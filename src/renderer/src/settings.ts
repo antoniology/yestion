@@ -77,6 +77,8 @@ export function setupSettings(opts: SettingsOpts): { show: () => void; close: ()
   const orbEnabledEl = document.getElementById('settings-orb-enabled') as HTMLInputElement | null
   const orbTimeEl = document.getElementById('settings-orb-time') as HTMLInputElement | null
   const orbGoalEl = document.getElementById('settings-orb-goal') as HTMLInputElement | null
+  const personalInstructionsEl = document.getElementById('settings-personal-instructions') as HTMLTextAreaElement | null
+  const personaEl = document.getElementById('settings-persona') as HTMLTextAreaElement | null
   const appIconShapeEl = document.getElementById('settings-app-icon-shape') as HTMLSelectElement | null
   const appIconPreviewEl = document.getElementById('settings-app-icon-preview') as HTMLImageElement | null
 
@@ -540,6 +542,41 @@ export function setupSettings(opts: SettingsOpts): { show: () => void; close: ()
     defaultModelSelect.value = current && currentModel ? `${current}/${currentModel}` : ''
   }
 
+  let personalTimer: number | null = null
+  let personalRestartTimer: number | null = null
+  function queuePersonalRestart(): void {
+    if (personalRestartTimer !== null) window.clearTimeout(personalRestartTimer)
+    personalRestartTimer = window.setTimeout(() => {
+      personalRestartTimer = null
+      void flushPersonalization(true)
+    }, 500)
+  }
+  function flushPersonalization(restart = false): Promise<void> {
+    if (personalTimer !== null) {
+      window.clearTimeout(personalTimer)
+      personalTimer = null
+    }
+    return window.api
+      .setSettingsMany({
+        agentPersonalInstructions: personalInstructionsEl?.value ?? '',
+        agentPersona: personaEl?.value ?? ''
+      })
+      .then(() => {
+        if (restart) opts.onAgentSettingsChanged()
+      })
+  }
+  function schedulePersonalSave(): void {
+    if (personalTimer !== null) window.clearTimeout(personalTimer)
+    personalTimer = window.setTimeout(() => {
+      personalTimer = null
+      void flushPersonalization(false)
+    }, 350)
+  }
+  personalInstructionsEl?.addEventListener('input', schedulePersonalSave)
+  personaEl?.addEventListener('input', schedulePersonalSave)
+  personalInstructionsEl?.addEventListener('change', queuePersonalRestart)
+  personaEl?.addEventListener('change', queuePersonalRestart)
+
   async function loadProviders(): Promise<void> {
     providers = (await window.api.providersList()) as ProviderConfig[]
     renderProviders()
@@ -656,6 +693,7 @@ export function setupSettings(opts: SettingsOpts): { show: () => void; close: ()
       saveTimer = null
     }
     statusEl.textContent = 'Saving…'
+    void flushPersonalization(false)
     void window.api.providersSave(providers).then(() => {
       const total = providers.reduce((n, p) => n + p.models.length, 0)
       statusEl.textContent = `Saved — ${providers.length} provider(s), ${total} model(s).`
@@ -739,6 +777,11 @@ export function setupSettings(opts: SettingsOpts): { show: () => void; close: ()
         ((await window.api.getSettings('wordCountMode')) as string) === 'asian' ? 'asian' : 'words'
     }
     thinkingSelect.value = ((await window.api.getSettings('agentThinking')) as string) || 'max'
+    if (personalInstructionsEl) {
+      personalInstructionsEl.value =
+        ((await window.api.getSettings('agentPersonalInstructions')) as string) || ''
+    }
+    if (personaEl) personaEl.value = ((await window.api.getSettings('agentPersona')) as string) || ''
     try {
       const orb = await window.api.orbState()
       if (orbEnabledEl) orbEnabledEl.checked = orb.config.enabled
@@ -775,6 +818,15 @@ export function setupSettings(opts: SettingsOpts): { show: () => void; close: ()
    *  click elsewhere) can close the modal too. */
   function close(): HTMLElement | null {
     cancelActiveRecording?.()
+    if (personalRestartTimer !== null || personalTimer !== null) {
+      if (personalRestartTimer !== null) {
+        window.clearTimeout(personalRestartTimer)
+        personalRestartTimer = null
+      }
+      // Persist and rebuild the live session so the new instructions/persona
+      // apply to the very next message rather than only after a restart.
+      void flushPersonalization(true)
+    }
     if (backdrop.hidden) return null
     backdrop.hidden = true
     return backdrop

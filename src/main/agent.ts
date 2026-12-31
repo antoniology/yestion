@@ -1,9 +1,10 @@
-import { promises as fs } from 'node:fs'
+import { promises as fs, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import deepseekSearchExtensionSource from './agent-extensions/deepseek-search.ts?raw'
 import systemPromptAppend from './prompts/system.md?raw'
 import { listModels, loadProviders, migratePiSessions, writePiConfig, sessionsDir } from './providers'
+import { settingsStore } from './store'
 import yestionSkillText from './prompts/skill.md?raw'
 import { logLine } from './log'
 
@@ -99,8 +100,53 @@ function loadPi(): Promise<PiApi> {
   return piPromise
 }
 
+/** Hidden per-workspace profile the agent maintains. Dotfolder: invisible in
+ *  the sidebar, tree and search, but still inside the workspace so a private
+ *  vault encrypts it with everything else. */
+export const AGENT_PROFILE_REL = '.agent/profile.md'
+
+export function agentProfilePath(workspaceRoot: string): string {
+  return join(workspaceRoot, AGENT_PROFILE_REL)
+}
+
+const PROFILE_SEED = `# User profile
+
+- The user is an IB student situated in Shanghai, China.
+- The user prefers STEM subjects over languages.
+`
+
+/** Create the profile file on first use; never overwrite what the agent added. */
+export function ensureAgentProfile(workspaceRoot: string): string {
+  const path = agentProfilePath(workspaceRoot)
+  try {
+    if (!existsSync(path)) {
+      mkdirSync(join(workspaceRoot, '.agent'), { recursive: true })
+      writeFileSync(path, PROFILE_SEED, 'utf-8')
+    }
+  } catch {
+    /* best effort: a missing profile is not a broken session */
+  }
+  return path
+}
+
+function readAgentProfile(workspaceRoot: string): string {
+  try {
+    return readFileSync(ensureAgentProfile(workspaceRoot), 'utf-8').trim()
+  } catch {
+    return ''
+  }
+}
+
 function yestionSystemPrompt(workspaceRoot: string): string {
-  return systemPromptAppend.replaceAll('{{WORKSPACE_ROOT}}', workspaceRoot)
+  const instructions = String((settingsStore.get('agentPersonalInstructions') as string) || '').trim()
+  const persona = String((settingsStore.get('agentPersona') as string) || '').trim()
+  const profile = readAgentProfile(workspaceRoot)
+  return systemPromptAppend
+    .replaceAll('{{WORKSPACE_ROOT}}', workspaceRoot)
+    .replaceAll('{{PERSONAL_INSTRUCTIONS}}', instructions || '(none set — use your judgment)')
+    .replaceAll('{{PERSONA}}', persona || '(default: warm, sharp, concise study companion)')
+    .replaceAll('{{USER_PROFILE_PATH}}', agentProfilePath(workspaceRoot))
+    .replaceAll('{{USER_PROFILE}}', profile || '(empty so far — add facts as you learn them)')
 }
 
 // ---------------------------------------------------------------------------
@@ -426,6 +472,7 @@ export async function startAgentSession(
   // pi is fed from Yestion's own provider store (userData/agent/…): our
   // providers, our models, our keys. No catalog refresh, no ~/.pi dependency.
   const piConfig = await writePiConfig()
+  ensureAgentProfile(workspaceRoot)
   // Bundled extensions need to find Yestion's own auth.json/models.json (their
   // default lookup is ~/.pi/agent), and must be on disk before the loader scans.
   process.env.YESTION_AGENT_DIR = piConfig.agentDir

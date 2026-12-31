@@ -10794,3 +10794,459 @@ body {
     margin-bottom: 0 !important;
   }
 }
+
+/* ===========================================================================
+   Settings — consolidated hierarchy & spacing
+   =========================================================================== */
+
+.settings-modal {
+  width: min(980px, 94vw);
+  height: min(740px, 90vh);
+}
+.settings-modal .settings-nav {
+  flex: 0 0 218px;
+  padding: 18px 12px 14px;
+  gap: 3px;
+}
+.settings-modal .settings-nav-head {
+  padding: 2px 10px 14px;
+}
+.settings-modal .settings-nav-head h2 {
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.settings-modal .settings-tab {
+  min-height: 34px;
+  padding: 0 10px;
+  gap: 9px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--muted-2);
+}
+.settings-modal .settings-tab svg { opacity: 0.8; }
+.settings-modal .settings-tab:hover { background: var(--elevated); color: var(--text); }
+.settings-modal .settings-tab.is-active {
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: 600;
+}
+.settings-modal .settings-tab.is-active svg { color: var(--accent); opacity: 1; }
+
+.settings-modal .settings-pane {
+  padding: 26px 32px 22px;
+}
+.settings-modal .settings-pane-head {
+  margin: 0 0 22px;
+  padding: 0 0 16px;
+  border-bottom: 1px solid var(--hairline);
+}
+.settings-modal .settings-pane-head h3 {
+  margin: 0 0 5px;
+  font-size: 21px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+.settings-modal .settings-pane-head p {
+  margin: 0;
+  max-width: 68ch;
+  color: var(--muted-2);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.settings-modal .settings-pane-head code,
+.settings-modal .settings-group code {
+  font-size: 0.92em;
+}
+
+.settings-modal .settings-group {
+  margin: 0 0 24px;
+}
+.settings-modal .settings-group + .settings-group {
+  padding-top: 22px;
+  border-top: 1px solid var(--hairline);
+}
+.settings-modal .settings-group-head {
+  margin: 0 0 12px;
+}
+.settings-modal .settings-group-head h3,
+.settings-modal .settings-group > h3 {
+  margin: 0 0 3px;
+  font-size: 13.5px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  text-transform: none;
+  color: var(--text);
+}
+.settings-modal .settings-group-head p,
+.settings-modal .settings-group > p.muted.small {
+  margin: 0;
+  max-width: 68ch;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.settings-modal .settings-list {
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.settings-modal .settings-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 32px;
+  margin-bottom: 8px;
+}
+.settings-modal .settings-row > label {
+  flex: 0 0 132px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+.settings-modal .settings-row > span:first-child {
+  flex: 0 0 132px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+.settings-modal .settings-row > span.muted:first-child {
+  flex: 1 1 auto;
+  font-weight: 400;
+  font-size: 12px;
+  color: var(--muted);
+}
+.settings-modal .settings-row select,
+.settings-modal .settings-row input:not([type='checkbox']) {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 7px;
+  background: var(--panel-bg);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12.5px;
+  outline: none;
+  transition: border-color 80ms ease, box-shadow 80ms ease;
+}
+.settings-modal .settings-row select:focus,
+.settings-modal .settings-row input:not([type='checkbox']):focus {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--hairline));
+  background: var(--panel-bg);
+  box-shadow: var(--shadow-focus);
+}
+.settings-modal .settings-row input[type='checkbox'] {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.settings-modal .settings-row input[type='time'] {
+  flex: 0 1 150px;
+}
+.settings-modal .settings-button-row {
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.settings-modal .settings-status {
+  margin: 6px 0 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+/* Buttons inside Settings share one compact scale. */
+.settings-modal .btn {
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--panel-bg);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 550;
+  padding: 6px 12px;
+}
+.settings-modal .btn:hover { background: var(--elevated); color: var(--text); }
+.settings-modal .btn.small { padding: 5px 10px; font-size: 11.5px; }
+.settings-modal .btn.primary {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+.settings-modal .btn.primary:hover {
+  background: color-mix(in srgb, var(--accent) 88%, black);
+  color: var(--accent-ink);
+}
+.settings-modal .settings-actions {
+  padding: 12px 32px;
+  gap: 8px;
+}
+.settings-modal .settings-actions .btn {
+  min-width: 72px;
+  font-size: 12.5px;
+  padding: 7px 14px;
+}
+
+/* Provider / model cards: compact, clearly nested under their group. */
+.settings-modal .prov-card {
+  gap: 7px;
+  padding: 13px 14px 11px;
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  background: var(--field-bg);
+}
+.settings-modal .prov-head {
+  gap: 6px;
+  margin-bottom: 2px;
+}
+.settings-modal .prov-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 2px 0;
+  font-size: 13.5px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+.settings-modal .prov-head .btn.small {
+  flex: 0 0 auto;
+  height: 26px;
+  padding: 0 9px;
+  font-size: 11px;
+  font-weight: 550;
+  border: 1px solid var(--hairline);
+  border-radius: 7px;
+  background: var(--panel-bg);
+  color: var(--text-2);
+}
+.settings-modal .prov-head .btn.danger {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 26%, var(--hairline));
+}
+.settings-modal .prov-field {
+  grid-template-columns: 122px minmax(0, 1fr);
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.settings-modal .prov-field > span { font-weight: 500; }
+.settings-modal .prov-field input,
+.settings-modal .prov-field select {
+  height: 29px;
+  padding: 0 9px;
+  border: 1px solid var(--hairline);
+  border-radius: 7px;
+  background: var(--panel-bg);
+  font-size: 12px;
+  color: var(--text);
+}
+.settings-modal .prov-field input:focus,
+.settings-modal .prov-field select:focus {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--hairline));
+  box-shadow: var(--shadow-focus);
+}
+.settings-modal .prov-inputs {
+  gap: 14px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.settings-modal .prov-inputs > span { font-weight: 500; }
+.settings-modal .prov-check {
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+/* Personalization fields. */
+.settings-modal .settings-field-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 0 16px;
+}
+.settings-modal .settings-field-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+.settings-modal .settings-field-hint {
+  margin-bottom: 3px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.settings-modal .settings-field-block textarea {
+  width: 100%;
+  min-height: 66px;
+  resize: vertical;
+  padding: 9px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 9px;
+  background: var(--panel-bg);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.5;
+  outline: none;
+  transition: border-color 80ms ease, box-shadow 80ms ease;
+}
+.settings-modal .settings-field-block textarea::placeholder { color: var(--muted-3); }
+.settings-modal .settings-field-block textarea:focus {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--hairline));
+  box-shadow: var(--shadow-focus);
+}
+.settings-modal .settings-note {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border: 1px dashed var(--hairline);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 4%, var(--field-bg));
+}
+.settings-modal .settings-note-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.settings-modal .settings-note p {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.settings-modal .theme-presets {
+  gap: 8px;
+  margin: 6px 0 14px;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+}
+.settings-modal .theme-preset { padding: 7px 9px; font-size: 11.5px; border-radius: 9px; }
+.settings-modal .settings-app-icon-preview { width: 64px; height: 64px; border-radius: 15px; }
+
+.settings-modal .keybind-row { min-height: 36px; }
+.settings-modal .keybind-label { font-size: 12.5px; }
+.settings-modal .keybind-group {
+  margin: 16px 0 4px;
+  font-size: 10px;
+  color: var(--muted-3);
+}
+
+/* ===========================================================================
+   Agent face avatar + customiser
+   =========================================================================== */
+
+.agent-face {
+  display: block;
+  flex: 0 0 auto;
+  overflow: visible;
+}
+.agent-face .af-outline { stroke: currentColor; }
+.agent-face .af-y { stroke: var(--accent); stroke-width: 1.9; }
+.agent-face .af-eye { stroke: currentColor; }
+.agent-face .af-pupil { fill: currentColor; stroke: none; }
+.agent-face .af-mouth { stroke: currentColor; }
+
+.agent-face-btn {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--hairline);
+  border-radius: 50%;
+  background: var(--field-bg);
+  color: var(--muted-2);
+  cursor: pointer;
+  transition: background 80ms ease, color 80ms ease, border-color 80ms ease;
+}
+.agent-face-btn:hover {
+  background: var(--elevated);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.agent-avatar .agent-face { width: 20px; height: 20px; }
+.agent-empty-icon { color: var(--muted-2); }
+.agent-empty-icon .agent-face { width: 52px; height: 52px; }
+
+.agent-face-pop {
+  z-index: 1400;
+  width: 236px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  background: var(--panel-bg);
+  color: var(--text);
+  box-shadow: var(--shadow-popover, var(--shadow-lg));
+  font-size: 12px;
+}
+.aff-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--text);
+}
+.aff-reset {
+  appearance: none;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  background: var(--panel-bg);
+  color: var(--muted-2);
+  padding: 2px 7px;
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.aff-reset:hover { background: var(--elevated); color: var(--text); }
+.agent-face-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 0;
+  border-radius: 9px;
+  background: var(--field-bg);
+  color: var(--text-2);
+}
+.aff-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.aff-row > span { flex: 0 0 auto; font-weight: 500; }
+.aff-row select {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 27px;
+  padding: 0 7px;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  background: var(--panel-bg);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 11.5px;
+  outline: none;
+}
+.aff-row select:focus {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--hairline));
+  box-shadow: var(--shadow-focus);
+}
