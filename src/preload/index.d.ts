@@ -198,7 +198,21 @@ export interface Api {
     apiKey: string
     sessionFile: string
   }) => Promise<{ model: string; contextWindow: number | null; sessionFile: string | null }>
-  agentPrompt: (text: string, context?: { title: string; relPath: string } | null, images?: { data: string; mimeType: string }[]) => Promise<void>
+  agentPrompt: (
+    text: string,
+    context?: { title: string; relPath: string } | null,
+    images?: { data: string; mimeType: string }[]
+  ) => Promise<{ assistantEntryId: string; userEntryId: string; userText: string } | null>
+  agentRevert: (payload: { sessionFile: string; assistantEntryId: string }) => Promise<{
+    userEntryId?: string
+    userText?: string
+    editorText?: string
+  }>
+  agentRetry: (payload: {
+    sessionFile: string
+    assistantEntryId: string
+  }) => Promise<{ assistantEntryId: string; userEntryId: string; userText: string } | null>
+  agentBranch: (payload: { sessionFile: string; assistantEntryId: string }) => Promise<{ sessionFile: string }>
   agentAbort: () => Promise<void>
   agentStop: () => Promise<void>
   /** One-shot model call: no tools, no session file, no trace in the panel. */

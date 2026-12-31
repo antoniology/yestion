@@ -200,7 +200,24 @@ const api = {
     sessionFile: string
   }): Promise<{ model: string; contextWindow: number | null; sessionFile: string | null }> =>
     ipcRenderer.invoke('agent:resume', settings),
-  agentPrompt: (text: string, context?: { title: string; relPath: string } | null, images?: { data: string; mimeType: string }[]): Promise<void> => ipcRenderer.invoke('agent:prompt', text, context, images),
+  agentPrompt: (
+    text: string,
+    context?: { title: string; relPath: string } | null,
+    images?: { data: string; mimeType: string }[]
+  ): Promise<{ assistantEntryId: string; userEntryId: string; userText: string } | null> =>
+    ipcRenderer.invoke('agent:prompt', text, context, images),
+  agentRevert: (payload: { sessionFile: string; assistantEntryId: string }): Promise<{
+    userEntryId?: string
+    userText?: string
+    editorText?: string
+  }> => ipcRenderer.invoke('agent:revert', payload),
+  agentRetry: (payload: {
+    sessionFile: string
+    assistantEntryId: string
+  }): Promise<{ assistantEntryId: string; userEntryId: string; userText: string } | null> =>
+    ipcRenderer.invoke('agent:retry', payload),
+  agentBranch: (payload: { sessionFile: string; assistantEntryId: string }): Promise<{ sessionFile: string }> =>
+    ipcRenderer.invoke('agent:branch', payload),
   agentAbort: (): Promise<void> => ipcRenderer.invoke('agent:abort'),
   agentStop: (): Promise<void> => ipcRenderer.invoke('agent:stop'),
   agentOneshot: (req: {

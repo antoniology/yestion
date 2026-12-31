@@ -85,6 +85,9 @@ import {
   listAvailableModels,
   listAgentSessions,
   readAgentSessionMessages,
+  findPromptForOutput,
+  lastTurnEntries,
+  branchAgentSession,
   runOneShot,
   lastAssistantText,
   ONE_SHOT_TIMEOUT_MS,
@@ -1492,19 +1495,74 @@ function registerAgentHandlers(): void {
       context?: { title: string; relPath: string } | null,
       images?: { data: string; mimeType: string }[]
     ) => {
-      if (!agent) throw new Error('Agent is not running')
-      void touchAgentSession(agent.sessionFile(), { isPrivate: Boolean(currentVault()) })
+      const current = agent
+      if (!current) throw new Error('Agent is not running')
+      void touchAgentSession(current.sessionFile(), { isPrivate: Boolean(currentVault()) })
       const withContext = context && context.title
         ? `[User is viewing the page "${context.title}" (${context.relPath}) in Yestion right now.]\n\n${text}`
         : text
       agentBusy = true
       try {
-        await promptWithContinuation(agent, withContext, images)
+        await promptWithContinuation(current, withContext, images)
       } finally {
         agentBusy = false
       }
+      const file = current.sessionFile()
+      return file ? lastTurnEntries(file) : null
     }
   )
+
+  const requireLiveSession = (sessionFile: string): AgentHandle => {
+    const current = agent
+    if (!current) throw new Error('Agent is not running')
+    const live = current.sessionFile()
+    if (!live || (sessionFile && live !== sessionFile)) {
+      throw new Error('The agent is attached to a different conversation')
+    }
+    return current
+  }
+
+  // Rewind the conversation to just before the prompt that produced an output.
+  // The prompt text comes back for editing (like choosing it in pi's /tree).
+  ipcMain.handle('agent:revert', async (_e, payload: { sessionFile: string; assistantEntryId: string }) => {
+    const current = requireLiveSession(payload.sessionFile)
+    if (agentBusy) throw new Error('Wait for the current response to finish')
+    const target = await findPromptForOutput(payload.sessionFile, payload.assistantEntryId)
+    if (!target) throw new Error('Could not find the prompt for this output')
+    const nav = await current.navigateTree(target.userEntryId, { summarize: false })
+    if (nav?.cancelled) throw new Error('Revert was cancelled')
+    // Pin the branch point on disk so reloading the app keeps this position.
+    current.markLeaf('yestion_revert', { entryId: target.userEntryId })
+    return { userEntryId: target.userEntryId, userText: target.userText, editorText: nav?.editorText ?? target.userText }
+  })
+
+  // Re-run the prompt behind an output: branch to before it and prompt again.
+  ipcMain.handle('agent:retry', async (_e, payload: { sessionFile: string; assistantEntryId: string }) => {
+    const current = requireLiveSession(payload.sessionFile)
+    if (agentBusy) throw new Error('Wait for the current response to finish')
+    const target = await findPromptForOutput(payload.sessionFile, payload.assistantEntryId)
+    if (!target) throw new Error('Could not find the prompt for this output')
+    const nav = await current.navigateTree(target.userEntryId, { summarize: false })
+    if (nav?.cancelled) throw new Error('Retry was cancelled')
+    const rawText = nav?.editorText ?? target.userText
+    if (!rawText.trim()) throw new Error('The original prompt was empty')
+    void touchAgentSession(current.sessionFile(), { isPrivate: Boolean(currentVault()) })
+    agentBusy = true
+    try {
+      await promptWithContinuation(current, rawText)
+    } finally {
+      agentBusy = false
+    }
+    const file = current.sessionFile()
+    return file ? lastTurnEntries(file) : null
+  })
+
+  // Fork the conversation at an output into a new session file (the original
+  // stays in Recent conversations untouched).
+  ipcMain.handle('agent:branch', async (_e, payload: { sessionFile: string; assistantEntryId: string }) => {
+    const next = await branchAgentSession(payload.sessionFile, payload.assistantEntryId)
+    return { sessionFile: next }
+  })
 
   // The grader's transport. Deliberately not `agent:prompt`: this must leave no
   // trace in the transcript and must not race a turn the user is having.

@@ -51,6 +51,11 @@ export interface AgentHandle {
   messages: () => unknown[]
   /** Context window of the active model, when known. */
   contextWindow: () => number | null
+  /** Move the active branch inside the session tree (pi's /tree navigation). */
+  navigateTree: (targetId: string, options?: { summarize?: boolean }) => Promise<{ editorText?: string; cancelled?: boolean }>
+  /** Append a plain custom entry to pin the active leaf on disk without
+   *  adding anything to the model context. */
+  markLeaf: (customType: string, data?: unknown) => string | undefined
 }
 
 interface PiApi {
@@ -276,7 +281,9 @@ export async function readAgentSessionMessages(sessionPath: string): Promise<unk
       if (!leaf) break
     }
     chain.reverse()
-    return chain.filter((e) => e.type === 'message' && e.message).map((e) => stripImageData(e.message))
+    return chain
+      .filter((e) => e.type === 'message' && e.message)
+      .map((e) => ({ ...(stripImageData(e.message) as Record<string, unknown>), __entryId: e.id }))
   } catch (err) {
     // A session file that does not exist yet (the agent has not written its
     // first message) is normal, not an error worth logging loudly.
@@ -286,6 +293,120 @@ export async function readAgentSessionMessages(sessionPath: string): Promise<unk
     }
     return []
   }
+}
+
+// ---- session tree helpers (retry / revert / branch) ------------------------
+
+interface RawSessionEntry {
+  type?: string
+  id?: string
+  parentId?: string | null
+  message?: { role?: string; content?: unknown }
+}
+
+/** Plain text of a pi message content (text/image blocks). */
+function rawMessageText(content: unknown): string {
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return ''
+  return content
+    .map((b) => {
+      const block = b as { type?: string; text?: string }
+      return block?.type === 'text' ? (block.text ?? '') : ''
+    })
+    .join('')
+}
+
+async function readRawSessionEntries(sessionFile: string): Promise<RawSessionEntry[]> {
+  try {
+    const raw = await fs.readFile(sessionFile, 'utf-8')
+    const out: RawSessionEntry[] = []
+    for (const line of raw.split('\n')) {
+      const text = line.trim()
+      if (!text) continue
+      try {
+        out.push(JSON.parse(text) as RawSessionEntry)
+      } catch {
+        /* skip malformed line */
+      }
+    }
+    return out
+  } catch {
+    return []
+  }
+}
+
+function activeBranchEntries(entries: RawSessionEntry[]): RawSessionEntry[] {
+  if (entries.length === 0) return []
+  const byId = new Map(entries.filter((e) => e.id).map((e) => [e.id as string, e]))
+  const parentIds = new Set(entries.map((e) => e.parentId).filter(Boolean) as string[])
+  let leaf = [...entries].reverse().find((e) => e.id && !parentIds.has(e.id))
+  const chain: RawSessionEntry[] = []
+  const guard = new Set<string>()
+  while (leaf) {
+    chain.push(leaf)
+    if (!leaf.id || guard.has(leaf.id)) break
+    guard.add(leaf.id)
+    leaf = leaf.parentId ? byId.get(leaf.parentId) : undefined
+  }
+  chain.reverse()
+  return chain
+}
+
+/** The user prompt entry that produced a given assistant output entry. */
+export async function findPromptForOutput(
+  sessionFile: string,
+  assistantEntryId: string
+): Promise<{ userEntryId: string; userText: string } | null> {
+  const entries = await readRawSessionEntries(sessionFile)
+  const byId = new Map(entries.filter((e) => e.id).map((e) => [e.id as string, e]))
+  const target = byId.get(assistantEntryId)
+  if (!target) return null
+  let cur = target.parentId ? byId.get(target.parentId) : undefined
+  const guard = new Set<string>()
+  while (cur) {
+    if (cur.id) {
+      if (guard.has(cur.id)) break
+      guard.add(cur.id)
+    }
+    if (cur.type === 'message' && cur.message?.role === 'user' && cur.id) {
+      return { userEntryId: cur.id, userText: rawMessageText(cur.message.content) }
+    }
+    cur = cur.parentId ? byId.get(cur.parentId) : undefined
+  }
+  return null
+}
+
+/** Entry ids for the turn that just finished: final assistant output and the
+ *  user prompt that produced it. */
+export async function lastTurnEntries(
+  sessionFile: string
+): Promise<{ assistantEntryId: string; userEntryId: string; userText: string } | null> {
+  const entries = await readRawSessionEntries(sessionFile)
+  const chain = activeBranchEntries(entries).filter((e) => e.type === 'message' && e.message && e.id)
+  let user: RawSessionEntry | null = null
+  let assistant: RawSessionEntry | null = null
+  for (const e of chain) {
+    if (e.message?.role === 'user') user = e
+    else if (e.message?.role === 'assistant') assistant = e
+  }
+  if (!assistant?.id || !user?.id) return null
+  return {
+    assistantEntryId: assistant.id,
+    userEntryId: user.id,
+    userText: rawMessageText(user.message?.content)
+  }
+}
+
+/** Copy the active branch up to `leafEntryId` into a new session file. */
+export async function branchAgentSession(sessionFile: string, leafEntryId: string): Promise<string> {
+  const pi = await loadPi()
+  const sm = pi.SessionManager.open(sessionFile) as unknown as {
+    createBranchedSession?: (leafId: string) => string | undefined
+  }
+  if (!sm?.createBranchedSession) throw new Error('Session branching is unavailable')
+  const next = sm.createBranchedSession(leafEntryId)
+  if (!next) throw new Error('Could not create a branch from this output')
+  return next
 }
 
 function stripImageData(value: unknown): unknown {
@@ -643,6 +764,21 @@ export async function startAgentSession(
     sessionFile: () => typed.sessionFile,
     messages: () => typed.messages ?? [],
     contextWindow: () => (typeof typed.model?.contextWindow === 'number' ? typed.model.contextWindow : null),
+    navigateTree: (targetId, options) =>
+      (
+        typed as unknown as {
+          navigateTree: (id: string, opts?: unknown) => Promise<{ editorText?: string; cancelled?: boolean }>
+        }
+      ).navigateTree(targetId, options ?? { summarize: false }),
+    markLeaf: (customType, data) => {
+      const sm = (typed as unknown as { sessionManager?: { appendCustomEntry?: (t: string, d?: unknown) => string } })
+        .sessionManager
+      try {
+        return sm?.appendCustomEntry?.(customType, data)
+      } catch {
+        return undefined
+      }
+    },
     dispose: async () => {
       unsubscribe()
       typed.dispose()

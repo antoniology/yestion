@@ -58,6 +58,11 @@ interface ChatMsg {
   status?: string
   images?: Attachment[]
   items?: TurnItem[]
+  /** Session-tree entry of this assistant output (for retry/revert/branch). */
+  entryId?: string
+  /** User message entry that prompted it, with the text shown to the user. */
+  userEntryId?: string
+  userText?: string
 }
 
 interface Attachment {
@@ -810,6 +815,7 @@ export function setupAgentPanel(opts: AgentPanelOpts): {
     let turn: ChatMsg | null = null
     let toolsItem: Extract<TurnItem, { kind: 'tools' }> | null = null
     const byToolId = new Map<string, ToolCmdData>()
+    let lastPrompt: { entryId?: string; text: string } | null = null
 
     const textOf = (content: unknown): string => {
       if (typeof content === 'string') return content
@@ -844,13 +850,21 @@ export function setupAgentPanel(opts: AgentPanelOpts): {
         content?: unknown
         toolCallId?: string
         isError?: boolean
+        __entryId?: string
       }
       if (m.role === 'user') {
-        out.push({ role: 'user', text: stripViewingBanner(textOf(m.content)), images: imagesOf(m.content) })
+        const shownText = stripViewingBanner(textOf(m.content))
+        out.push({ role: 'user', text: shownText, images: imagesOf(m.content) })
+        lastPrompt = { entryId: m.__entryId, text: shownText }
         turn = null
         toolsItem = null
       } else if (m.role === 'assistant') {
         const t = startTurn()
+        t.entryId = m.__entryId
+        if (lastPrompt?.entryId) {
+          t.userEntryId = lastPrompt.entryId
+          t.userText = lastPrompt.text
+        }
         for (const block of Array.isArray(m.content) ? m.content : []) {
           const b = block as { type?: string; text?: string; thinking?: string; id?: string; name?: string; arguments?: Record<string, unknown> }
           if (b.type === 'thinking' && (b.thinking ?? '').trim()) {
@@ -1188,6 +1202,162 @@ export function setupAgentPanel(opts: AgentPanelOpts): {
     }
   }
 
+  function hasVisibleText(msg: ChatMsg): boolean {
+    if (msg.text?.trim()) return true
+    return (msg.items ?? []).some((it) => it.kind === 'text' && it.text.trim().length > 0)
+  }
+
+  function renderOutputActions(contentEl: HTMLElement, msg: ChatMsg): void {
+    contentEl.querySelectorAll(':scope > .agent-actions').forEach((el) => el.remove())
+    if (!msg.entryId || !msg.userEntryId || !hasVisibleText(msg)) return
+    const bar = document.createElement('div')
+    bar.className = 'agent-actions'
+    const add = (label: string, title: string, run: () => void): void => {
+      const b = document.createElement('button')
+      b.type = 'button'
+      b.className = 'agent-action-btn'
+      b.textContent = label
+      b.title = title
+      b.addEventListener('click', (e) => {
+        e.stopPropagation()
+        run()
+      })
+      bar.appendChild(b)
+    }
+    add('Retry', 'Regenerate this response', () => void retryOutput(msg))
+    add('Revert', 'Rewind to before this prompt and put it back in the composer', () => void revertOutput(msg))
+    add('Branch', 'Fork the conversation from this response into a new session', () => void branchOutput(msg))
+    contentEl.appendChild(bar)
+  }
+
+  function userIndexFor(msg: ChatMsg): number {
+    const i = history.indexOf(msg)
+    if (i < 0) return -1
+    for (let j = i - 1; j >= 0; j--) {
+      if (history[j].role === 'user') return j
+    }
+    return -1
+  }
+
+  function resetLiveTurnState(): void {
+    endTurn()
+    betweenTurns = false
+    closedTurnText = null
+    closedTurnContent = null
+    closedTurnMsg = null
+    lateDeltaBuf = ''
+    lastNoticeText = ''
+    currentTurn = null
+    turnContentEl = null
+    liveThinking = null
+    liveTools = null
+    liveText = null
+    if (textRaf !== null) {
+      cancelAnimationFrame(textRaf)
+      textRaf = null
+    }
+  }
+
+  function attachOutputMeta(
+    msg: ChatMsg | null,
+    meta: { assistantEntryId?: string; userEntryId?: string; userText?: string } | null
+  ): void {
+    if (!msg || !meta?.assistantEntryId || !meta?.userEntryId) return
+    msg.entryId = meta.assistantEntryId
+    msg.userEntryId = meta.userEntryId
+    msg.userText = stripViewingBanner(meta.userText ?? '')
+  }
+
+  let outputBusy = false
+
+  async function retryOutput(msg: ChatMsg): Promise<void> {
+    if (running || outputBusy || !msg.entryId || !shownSessionFile) return
+    const userIdx = userIndexFor(msg)
+    if (userIdx < 0) return
+    const userMsg = history[userIdx]
+    const userText = msg.userText ?? userMsg.text ?? ''
+    const assistantEntryId = msg.entryId
+    const sessionFile = shownSessionFile
+    outputBusy = true
+    try {
+      await attachToShown()
+    } catch (err) {
+      outputBusy = false
+      addMsg('assistant', 'Could not retry: ' + String((err as Error)?.message ?? err))
+      return
+    }
+    resetLiveTurnState()
+    history.length = userIdx
+    messagesEl.innerHTML = ''
+    if (history.length === 0) renderEmpty()
+    else renderHistory()
+    addMsg('user', userText, userMsg.images)
+    showTyping(true)
+    setRunning(true)
+    try {
+      const meta = await window.api.agentRetry({ sessionFile, assistantEntryId })
+      const turn = currentTurn
+      const content = turnContentEl
+      await new Promise((resolve) => setTimeout(resolve, 450))
+      setRunning(false)
+      showTyping(false)
+      endTurn()
+      attachOutputMeta(turn, meta)
+      if (turn && content && hasVisibleText(turn)) renderOutputActions(content, turn)
+    } catch (err) {
+      setRunning(false)
+      showTyping(false)
+      endTurn()
+      addMsg('assistant', 'Retry failed: ' + String((err as Error)?.message ?? err))
+    } finally {
+      outputBusy = false
+    }
+  }
+
+  async function revertOutput(msg: ChatMsg): Promise<void> {
+    if (running || outputBusy || !msg.entryId || !shownSessionFile) return
+    const userIdx = userIndexFor(msg)
+    if (userIdx < 0) return
+    const userMsg = history[userIdx]
+    const userText = msg.userText ?? userMsg.text ?? ''
+    const assistantEntryId = msg.entryId
+    const sessionFile = shownSessionFile
+    outputBusy = true
+    try {
+      await attachToShown()
+      await window.api.agentRevert({ sessionFile, assistantEntryId })
+      resetLiveTurnState()
+      history.length = userIdx
+      messagesEl.innerHTML = ''
+      if (history.length === 0) renderEmpty()
+      else renderHistory()
+      input.value = userText
+      autoGrow()
+      hideSlash()
+      input.focus()
+      messagesEl.scrollTop = messagesEl.scrollHeight
+    } catch (err) {
+      addMsg('assistant', 'Revert failed: ' + String((err as Error)?.message ?? err))
+    } finally {
+      outputBusy = false
+    }
+  }
+
+  async function branchOutput(msg: ChatMsg): Promise<void> {
+    if (running || outputBusy || !msg.entryId || !shownSessionFile) return
+    const assistantEntryId = msg.entryId
+    const sessionFile = shownSessionFile
+    outputBusy = true
+    try {
+      const res = await window.api.agentBranch({ sessionFile, assistantEntryId })
+      if (res?.sessionFile) await resumeSession(res.sessionFile)
+    } catch (err) {
+      addMsg('assistant', 'Branch failed: ' + String((err as Error)?.message ?? err))
+    } finally {
+      outputBusy = false
+    }
+  }
+
   function renderHistory(): void {
     if (history.length === 0) {
       renderEmpty()
@@ -1203,6 +1373,7 @@ export function setupAgentPanel(opts: AgentPanelOpts): {
         const content = document.createElement('div')
         content.className = 'agent-turn'
         renderTurnInto(content, msg.items)
+        renderOutputActions(content, msg)
         wrap.append(agentAvatarEl(), content)
         messagesEl.appendChild(wrap)
       } else if (msg.text) {
@@ -1215,6 +1386,7 @@ export function setupAgentPanel(opts: AgentPanelOpts): {
         el.className = 'agent-output markdown-body'
         el.innerHTML = renderAgentMarkdown(msg.text)
         content.appendChild(el)
+        renderOutputActions(content, msg)
         wrap.appendChild(content)
         messagesEl.appendChild(wrap)
       }
@@ -1931,8 +2103,9 @@ export function setupAgentPanel(opts: AgentPanelOpts): {
       agentReady = true
       setRunning(true)
       const images = sentAttachments.map((a) => ({ data: a.data, mimeType: a.mimeType }))
+      let promptMeta: { assistantEntryId: string; userEntryId: string; userText: string } | null = null
       try {
-        await window.api.agentPrompt(text, opts.getContext?.(), images.length > 0 ? images : undefined)
+        promptMeta = await window.api.agentPrompt(text, opts.getContext?.(), images.length > 0 ? images : undefined)
       } catch (err) {
         // Session was disposed underneath us (stop, restart, workspace
         // switch). Recover transparently: start a fresh session, retry once.
@@ -1940,7 +2113,7 @@ export function setupAgentPanel(opts: AgentPanelOpts): {
         if (/not running/i.test(msg) && !retried) {
           retried = true
           await attachToShown()
-          await window.api.agentPrompt(text, opts.getContext?.(), images.length > 0 ? images : undefined)
+          promptMeta = await window.api.agentPrompt(text, opts.getContext?.(), images.length > 0 ? images : undefined)
           retried = false
         } else {
           throw err
@@ -1951,10 +2124,16 @@ export function setupAgentPanel(opts: AgentPanelOpts): {
       // composer locked — for a beat so the tail lands in the right place. A
       // new message sent inside this window aborts the stream, which is what
       // looked like the answer being cut off.
+      const finishedTurn = currentTurn
+      const finishedContent = turnContentEl
       await new Promise((resolve) => setTimeout(resolve, 450))
       setRunning(false)
       showTyping(false)
       endTurn()
+      attachOutputMeta(finishedTurn, promptMeta)
+      if (finishedTurn && finishedContent && hasVisibleText(finishedTurn)) {
+        renderOutputActions(finishedContent, finishedTurn)
+      }
     } catch (err) {
       setRunning(false)
       showTyping(false)
