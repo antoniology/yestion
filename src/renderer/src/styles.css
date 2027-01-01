@@ -5140,20 +5140,25 @@ body.resizing-h { cursor: col-resize; user-select: none; }
   padding: 0.15em 0;
 }
 
-/* KaTeX ships at 1.21em, which reads oversized next to body text (and worse at
-   the larger Size settings). Bring equations to just above the text: display
-   math a touch larger than inline, both still scaling with the Size setting. */
+/* KaTeX ships at 1.21em, which reads oversized next to body text. Match the
+   surrounding prose exactly so $\text{and}$ and "and" are the same size. */
 .markdown-body .katex,
 .agent-output .katex,
 .split-body .katex {
-  font-size: 1.07em;
+  font-size: 1em;
 }
 
 .markdown-body .math-block-node .katex,
 .markdown-body .katex-display .katex,
 .agent-output .katex-display .katex,
 .split-body .katex-display .katex {
-  font-size: 1.1em;
+  font-size: 1em;
+}
+
+/* \text{…} is prose embedded in maths: use the page's reading font so a
+   "\text{and}" matches the "and" in the sentence around it. */
+.katex .mord.text {
+  font-family: var(--print-font, var(--preview-font, KaTeX_Main));
 }
 
 .split-image {
