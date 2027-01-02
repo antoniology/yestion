@@ -498,6 +498,9 @@ window.api.onPageMoved((moves) => {
     }
     for (const tab of tabs) {
       if (tab.relPath === move.from) tab.relPath = move.to
+      for (const entry of tab.history ?? []) {
+        if (entry.rel === move.from) entry.rel = move.to
+      }
     }
     if (currentPage && currentPage.relPath === move.from) {
       currentPage = {
@@ -728,6 +731,9 @@ async function openPageByRel(relPath: string, opts: { tab?: boolean } = {}): Pro
 // "+" button opens another one.
 // ---------------------------------------------------------------------------
 interface TabInfo {
+  /** Stable per-tab identity — the same page may be open in two tabs at once,
+   *  so relPath is not a unique key. */
+  id?: string
   relPath: string
   /** 'new' is a blank tab: it holds no file, only the landing page. Its
    *  relPath is a synthetic key (`__newtab__:…`) so the strip can still key
@@ -737,6 +743,18 @@ interface TabInfo {
   icon?: string
   /** Remembered scroll position of this tab's content. */
   scrollTop?: number
+  /** This tab's own back/forward history (pages visited in it, not global). */
+  history?: NavEntry[]
+  historyIndex?: number
+}
+
+let tabIdSeq = 0
+function newTabId(): string {
+  return `tab-${Date.now().toString(36)}-${++tabIdSeq}`
+}
+function ensureTabId(tab: TabInfo): string {
+  if (!tab.id) tab.id = newTabId()
+  return tab.id
 }
 
 // Workspace-relative paths keep tabs deduplicating (a PDF opened from a page
@@ -768,28 +786,74 @@ interface NavEntry {
   title: string
 }
 
-let navHistory: NavEntry[] = []
-let navIndex = -1
 let navReplaying = false
 const NAV_LIMIT = 200
+
+function ensureTabHistory(tab: TabInfo): void {
+  if (!Array.isArray(tab.history)) tab.history = []
+  if (tab.history.length === 0 && tab.kind !== 'new' && !tab.relPath.startsWith('__')) {
+    tab.history.push({ rel: tab.relPath, kind: tab.kind, title: tab.title })
+  }
+  if (
+    typeof tab.historyIndex !== 'number' ||
+    tab.historyIndex < 0 ||
+    tab.historyIndex >= tab.history.length
+  ) {
+    tab.historyIndex = tab.history.length - 1
+  }
+}
+
+/** Candidate "home folder" pages for a page: its subject's top-level folder
+ *  page first (chinese/Paper 1/雾霾 → chinese), then its immediate parent. */
+function homeFolderCandidates(rel: string): string[] {
+  if (!rel || rel.startsWith('__') || !/\.md$/i.test(rel)) return []
+  const parts = rel.replace(/^\/+/, '').split('/').filter(Boolean)
+  const out: string[] = []
+  if (parts.length > 2) out.push(`${parts[0]}/index.md`)
+  const parent = parentPageRel(rel)
+  if (parent && parent !== rel && parent !== 'index.md' && !out.includes(parent)) out.push(parent)
+  return out
+}
 
 function updateNavButtons(): void {
   const back = document.getElementById('nav-back') as HTMLButtonElement | null
   const fwd = document.getElementById('nav-forward') as HTMLButtonElement | null
-  if (back) back.disabled = navIndex <= 0
-  if (fwd) fwd.disabled = navIndex >= navHistory.length - 1
+  const tab = tabs[activeTab]
+  const hist = tab?.history ?? []
+  const idx = tab?.historyIndex ?? -1
+  const canGoBackInHistory = !!tab && idx > 0
+  const canGoHome =
+    !!tab &&
+    idx >= 0 &&
+    homeFolderCandidates(currentPage?.relPath ?? tab.relPath).length > 0
+  if (back) back.disabled = !(canGoBackInHistory || canGoHome)
+  if (fwd) fwd.disabled = !tab || idx < 0 || idx >= hist.length - 1
 }
 
 function recordNav(entry: NavEntry): void {
   if (navReplaying) return
-  const current = navHistory[navIndex]
-  if (current && current.rel === entry.rel && current.kind === entry.kind) return
+  const tab = tabs[activeTab]
+  if (!tab) return
+  ensureTabHistory(tab)
+  const hist = tab.history as NavEntry[]
+  const idx = tab.historyIndex as number
+  const current = hist[idx]
+  if (current && current.rel === entry.rel && current.kind === entry.kind) {
+    if (entry.title && current.title !== entry.title) {
+      current.title = entry.title
+      persistTabs()
+    }
+    updateNavButtons()
+    return
+  }
   // Navigating away from the middle of the history drops the forward entries,
-  // exactly like a browser.
-  navHistory = navHistory.slice(0, navIndex + 1)
-  navHistory.push(entry)
-  if (navHistory.length > NAV_LIMIT) navHistory.shift()
-  navIndex = navHistory.length - 1
+  // exactly like a browser — but only for this tab.
+  const next = hist.slice(0, idx + 1)
+  next.push(entry)
+  if (next.length > NAV_LIMIT) next.shift()
+  tab.history = next
+  tab.historyIndex = next.length - 1
+  persistTabs()
   updateNavButtons()
 }
 
@@ -803,22 +867,46 @@ function replayNav(entry: NavEntry): void {
     })
 }
 
-function goBack(): void {
-  if (navIndex <= 0) return
-  navIndex--
-  recordNavFromIndex()
+async function goBack(): Promise<void> {
+  const tab = tabs[activeTab]
+  if (!tab) return
+  ensureTabHistory(tab)
+  const idx = tab.historyIndex as number
+  if (idx > 0) {
+    tab.historyIndex = idx - 1
+    persistTabs()
+    updateNavButtons()
+    replayNav((tab.history as NavEntry[])[tab.historyIndex])
+    return
+  }
+  // At the start of this tab's history, Back goes to the page's home folder.
+  const rel = currentPage?.relPath ?? (tab.kind === 'new' ? null : tab.relPath)
+  if (!rel) return
+  for (const candidate of homeFolderCandidates(rel)) {
+    const page = await window.api.wsRead(candidate)
+    if (!page) continue
+    const hist = tab.history as NavEntry[]
+    const title = displayTitleFor(page.relPath, page.title)
+    // Insert the home page before the current entry, so Forward returns.
+    hist.splice(tab.historyIndex as number, 0, { rel: candidate, kind: 'page', title })
+    persistTabs()
+    updateNavButtons()
+    replayNav(hist[tab.historyIndex as number])
+    return
+  }
 }
 
 function goForward(): void {
-  if (navIndex >= navHistory.length - 1) return
-  navIndex++
-  recordNavFromIndex()
-}
-
-function recordNavFromIndex(): void {
-  const entry = navHistory[navIndex]
+  const tab = tabs[activeTab]
+  if (!tab) return
+  ensureTabHistory(tab)
+  const hist = tab.history as NavEntry[]
+  const idx = tab.historyIndex as number
+  if (idx >= hist.length - 1) return
+  tab.historyIndex = idx + 1
+  persistTabs()
   updateNavButtons()
-  if (entry) replayNav(entry)
+  replayNav(hist[tab.historyIndex as number])
 }
 const tabBarEl = document.getElementById('tab-bar') as HTMLElement
 
@@ -858,8 +946,13 @@ function persistTabs(): void {
   void window.api.setSettingsMany({ openTabs: tabs, activeTab })
 }
 
-/** Index of the tab a tab element currently represents (tab paths are unique). */
+/** Index of the tab a tab element currently represents. */
 function tabIndexForEl(el: HTMLElement): number {
+  const id = el.dataset.tabId
+  if (id) {
+    const i = tabs.findIndex((t) => t.id === id)
+    if (i >= 0) return i
+  }
   return tabs.findIndex((t) => t.relPath === el.dataset.rel)
 }
 
@@ -911,7 +1004,7 @@ function makeTabEl(): HTMLElement {
     // Workspace-view tabs have no file behind them; a file menu would offer
     // reveal/delete on a synthetic path.
     if (tab.kind === 'view' || tab.kind === 'graph') return
-    void window.api.showItemMenu({ relPath: tab.relPath, kind: tab.kind, name: tab.title, isTab: true })
+    void window.api.showItemMenu({ relPath: tab.relPath, kind: tab.kind, name: tab.title, isTab: true, tabId: tab.id })
   })
   el.addEventListener('dragstart', (e) => {
     const i = tabIndexForEl(el)
@@ -927,10 +1020,10 @@ function makeTabEl(): HTMLElement {
     // pointing at the shown page; retargeting it to the moved tab made the
     // highlighted tab, the sidebar and the editor disagree — and an undo or a
     // save straight after a drag then landed on the wrong page.
-    const shown = tabs[activeTab]?.relPath ?? null
+    const shownId = tabs[activeTab]?.id ?? null
     const [moved] = tabs.splice(from, 1)
     tabs.splice(i, 0, moved)
-    const kept = shown ? tabs.findIndex((t) => t.relPath === shown) : -1
+    const kept = shownId ? tabs.findIndex((t) => t.id === shownId) : -1
     activeTab = kept >= 0 ? kept : tabs.indexOf(moved)
     renderTabs()
     persistTabs()
@@ -943,35 +1036,37 @@ let tabAddEl: HTMLButtonElement | null = null
 function renderTabs(): void {
   tabBarEl.hidden = tabs.length === 0
   renderOpenEditors()
-  // Reconcile keyed by relPath: repainting on a click must not detach and
-  // rebuild every tab node (and its six listeners) each time.
-  const byRel = new Map<string, HTMLElement>()
+  // Reconcile keyed by tab id: the same page can live in two tabs, so relPath
+  // is no longer unique, and repainting must not detach/rebuild every node.
+  const byId = new Map<string, HTMLElement>()
   for (const child of Array.from(tabBarEl.children) as HTMLElement[]) {
-    if (child.classList.contains('tab') && child.dataset.rel) byRel.set(child.dataset.rel, child)
+    if (child.classList.contains('tab') && child.dataset.tabId) byId.set(child.dataset.tabId, child)
   }
-  const leftRel = tabs[activeTab]?.relPath
-  const activeRel = splitOpen && activePane === 'right' ? splitRel : leftRel
-  const otherRel = splitOpen ? (activePane === 'right' ? leftRel : splitRel) : null
+  const leftTab = tabs[activeTab]
+  const rightActive = splitOpen && activePane === 'right'
   const seen = new Set<string>()
   for (const tab of tabs) {
-    let el = byRel.get(tab.relPath)
+    const id = ensureTabId(tab)
+    let el = byId.get(id)
     if (!el) {
       el = makeTabEl()
-      el.dataset.rel = tab.relPath
+      el.dataset.tabId = id
     }
-    seen.add(tab.relPath)
-    el.className =
-      'tab' +
-      (tab.relPath === activeRel ? ' active' : '') +
-      (otherRel && tab.relPath === otherRel ? ' in-split' : '')
+    seen.add(id)
+    el.dataset.rel = tab.relPath
+    const isActive = rightActive ? tab.relPath === splitRel : tab === leftTab
+    const isOther =
+      splitOpen && (rightActive ? tab === leftTab : tab.relPath === splitRel)
+    el.className = 'tab' + (isActive ? ' active' : '') + (isOther ? ' in-split' : '')
     el.title = tab.relPath
     paintTabIcon(el.querySelector('.tab-icon') as HTMLElement, tab)
     ;(el.querySelector('.tab-label') as HTMLElement).textContent = tab.title
     tabBarEl.appendChild(el) // re-appending moves the node into place (order = tabs)
   }
-  for (const [rel, el] of byRel) {
-    if (!seen.has(rel)) el.remove()
+  for (const [id, el] of byId) {
+    if (!seen.has(id)) el.remove()
   }
+  updateNavButtons()
   if (tabs.length === 0) return
   if (!tabAddEl) {
     tabAddEl = document.createElement('button')
@@ -986,20 +1081,28 @@ function renderTabs(): void {
 
 function upsertActiveTab(info: TabInfo): void {
   if (tabs.length === 0) {
+    ensureTabId(info)
     tabs.push(info)
     activeTab = 0
   } else {
-    // The slot is being repurposed for a different page: keep the scroll
-    // memory only when it is the same page (a title/icon refresh).
+    // The slot is being repurposed for a different page: keep the tab's
+    // identity and its own history, and keep the scroll memory only when it is
+    // the same page (a title/icon refresh).
     const prev = tabs[activeTab]
-    tabs[activeTab] = prev && prev.relPath === info.relPath ? { ...info, scrollTop: prev.scrollTop } : info
+    if (prev) {
+      const same = prev.relPath === info.relPath && prev.kind === info.kind
+      tabs[activeTab] = {
+        ...prev,
+        ...info,
+        id: prev.id ?? newTabId(),
+        history: prev.history,
+        historyIndex: prev.historyIndex,
+        scrollTop: same ? prev.scrollTop : undefined
+      }
+    }
   }
   renderTabs()
   persistTabs()
-}
-
-function tabIndexFor(relPath: string): number {
-  return tabs.findIndex((t) => t.relPath === relPath)
 }
 
 // Which element scrolls depends on which pane is showing.
@@ -1252,17 +1355,16 @@ async function openRel(relIn: string, kind: string, asNewTab = false): Promise<v
   // restored tab saved by an older build, a link). Loading one as a page puts
   // its tags in the page editor, and one keystroke rewrites the file.
   if (/\.qz$/i.test(rel)) kind = 'quiz'
-  const existing = tabIndexFor(rel)
-  if (existing >= 0 && !asNewTab) {
-    if (existing !== activeTab) captureScrollForShownContent()
-    activeTab = existing
-    renderTabs()
-    persistTabs()
-    await loadTabContent(tabs[existing])
-    return
-  }
+  // Opening a page always happens in the active tab — even if the same page
+  // is already open in another tab. Only an explicit tab click/keyboard switch
+  // changes which tab is active.
   const displayKind = (kind === 'binary' ? 'binary' : kind) as TabInfo['kind']
-  const info: TabInfo = { relPath: rel, kind: displayKind, title: rel.split('/').filter(Boolean).pop() ?? rel }
+  const info: TabInfo = {
+    id: newTabId(),
+    relPath: rel,
+    kind: displayKind,
+    title: rel.split('/').filter(Boolean).pop() ?? rel
+  }
   if (kind === 'page' || kind === 'quiz') {
     const page = await window.api.wsRead(rel)
     if (page) {
@@ -1276,11 +1378,13 @@ async function openRel(relIn: string, kind: string, asNewTab = false): Promise<v
     activeTab = tabs.length - 1
     renderTabs()
     persistTabs()
+    await loadTabContent(tabs[activeTab])
   } else {
+    captureScrollForShownContent()
     upsertActiveTab(info)
+    await loadTabContent(tabs[activeTab])
   }
   noteRecent({ relPath: info.relPath, kind: info.kind, title: info.title, icon: info.icon })
-  await loadTabContent(info)
 }
 
 // The page title/icon change → keep the tab label in sync.
@@ -1324,13 +1428,14 @@ async function restoreTabs(remembered?: { tabs: TabInfo[]; activeTab: number }):
     if (t.kind === 'new') {
       if (keptBlank) continue
       keptBlank = true
-      tabs.push({ relPath: blankTabRel(), kind: 'new', title: 'Home' })
+      tabs.push({ id: newTabId(), relPath: blankTabRel(), kind: 'new', title: 'Home' })
       continue
     }
     // Workspace-view tabs have no file behind them; their synthetic path is
     // the destination. Keep at most one of each.
     if (t.kind === 'view' || t.kind === 'graph') {
       if (tabs.some((x) => x.relPath === t.relPath)) continue
+      ensureTabId(t)
       tabs.push(t)
       continue
     }
@@ -1338,10 +1443,14 @@ async function restoreTabs(remembered?: { tabs: TabInfo[]; activeTab: number }):
       const kind = await window.api.fileKind(t.relPath)
       if (t.kind === 'page') {
         const page = await window.api.wsRead(t.relPath)
-        if (page) tabs.push(t)
+        if (page) {
+          ensureTabId(t)
+          tabs.push(t)
+        }
         continue
       }
       if (!kind) continue
+      ensureTabId(t)
       tabs.push({ ...t, kind: kind === 'image' ? 'image' : t.kind })
     } catch {
       /* skip unreadable tab */
@@ -1355,6 +1464,7 @@ async function restoreTabs(remembered?: { tabs: TabInfo[]; activeTab: number }):
   activeTab = Math.max(0, Math.min(savedActive, tabs.length - 1))
   renderTabs()
   await loadTabContent(tabs[activeTab])
+  updateNavButtons()
   return true
 }
 
@@ -1457,7 +1567,7 @@ async function newTab(): Promise<void> {
     return
   }
   captureScrollForShownContent()
-  const tab: TabInfo = { relPath: blankTabRel(), kind: 'new', title: 'Home' }
+  const tab: TabInfo = { id: newTabId(), relPath: blankTabRel(), kind: 'new', title: 'Home' }
   tabs.push(tab)
   activeTab = tabs.length - 1
   renderTabs()
@@ -2075,11 +2185,6 @@ document.getElementById('expand-calendar-btn')?.addEventListener('click', () => 
 async function openDaily(date: string): Promise<void> {
   if (!workspaceRootCache) return
   const rel = `Daily/${date}.md`
-  const existing = tabIndexFor(rel)
-  if (existing >= 0) {
-    await activateTab(existing)
-    return
-  }
   const known = dailyNotes.some((n) => n.relPath === rel) || pageCache.has(rel)
   if (!known && workspaceRootCache) {
     // A placeholder keeps openRel synchronous-feeling; the real bytes replace it
@@ -2117,11 +2222,6 @@ async function openDaily(date: string): Promise<void> {
 async function openOrbBriefing(date: string): Promise<void> {
   if (!workspaceRootCache) return
   const rel = `Orb Briefings/${date}.md`
-  const existing = tabIndexFor(rel)
-  if (existing >= 0) {
-    await activateTab(existing)
-    return
-  }
   cachePage({
     relPath: rel,
     absolutePath: `${workspaceRootCache}/${rel}`,
@@ -2147,11 +2247,6 @@ async function openOrbBriefing(date: string): Promise<void> {
 async function openWeekly(key: string): Promise<void> {
   if (!workspaceRootCache) return
   const rel = `Weekly/${key}.md`
-  const existing = tabIndexFor(rel)
-  if (existing >= 0) {
-    await activateTab(existing)
-    return
-  }
   const known = pageCache.has(rel)
   if (!known && workspaceRootCache) {
     cachePage({
@@ -2282,28 +2377,16 @@ async function activateSidebarMode(mode: SidebarMode): Promise<void> {
 
 async function openModeTab(mode: WorkspaceModeId): Promise<void> {
   const rel = modeRel(mode)
-  const existing = tabIndexFor(rel)
-  if (existing >= 0 && existing !== activeTab) {
-    captureScrollForShownContent()
-    activeTab = existing
-    renderTabs()
-    persistTabs()
-    await loadTabContent(tabs[existing])
-    return
-  }
-  if (existing >= 0) {
+  const kind: TabInfo['kind'] = mode === 'graph' ? 'graph' : 'view'
+  const active = tabs[activeTab]
+  if (active && active.relPath === rel && active.kind === kind) {
     // Pressing the active mode again refreshes the projection.
-    await loadTabContent(tabs[existing])
+    await loadTabContent(active)
     return
   }
   captureScrollForShownContent()
-  const kind: TabInfo['kind'] = mode === 'graph' ? 'graph' : 'view'
-  const tab: TabInfo = { relPath: rel, kind, title: MODE_TITLES[mode] }
-  tabs.push(tab)
-  activeTab = tabs.length - 1
-  renderTabs()
-  persistTabs()
-  await loadTabContent(tab)
+  upsertActiveTab({ id: newTabId(), relPath: rel, kind, title: MODE_TITLES[mode] })
+  await loadTabContent(tabs[activeTab])
 }
 
 /** Paint one of the whole-canvas workspace projections in the active tab. */
@@ -5609,7 +5692,7 @@ async function init(): Promise<void> {
   setSidebarOpen(setting<boolean>('sidebarOpen', true) !== false, false)
   window.addEventListener('yestion:tree-changed', () => void refreshTree())
   // Actions coming back from the native right-click menu.
-  window.api.onItemAction(({ action, relPath, kind }) => {
+  window.api.onItemAction(({ action, relPath, kind, tabId }) => {
     void (async () => {
       if (action === 'open') await openRel(relPath, kind, false)
       else if (action === 'new-tab') await openRel(relPath, kind, true)
@@ -5622,10 +5705,10 @@ async function init(): Promise<void> {
             : relPath
         await navigator.clipboard.writeText('[[' + title + ']]')
       } else if (action === 'close-tab') {
-        const i = tabs.findIndex((t) => t.relPath === relPath)
+        const i = tabId ? tabs.findIndex((t) => t.id === tabId) : tabs.findIndex((t) => t.relPath === relPath)
         if (i >= 0) closeTab(i)
       } else if (action === 'close-others') {
-        tabs = tabs.filter((t) => t.relPath === relPath)
+        tabs = tabId ? tabs.filter((t) => t.id === tabId) : tabs.filter((t) => t.relPath === relPath)
         activeTab = 0
         renderTabs()
         persistTabs()

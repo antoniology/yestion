@@ -1684,7 +1684,7 @@ function registerAgentHandlers(): void {
   })
 
   // Native context menu for pages / PDFs / files in the sidebar and tab strip.
-  ipcMain.handle('ui:itemMenu', async (event, payload: { relPath: string; kind: string; name?: string; isTab?: boolean }) => {
+  ipcMain.handle('ui:itemMenu', async (event, payload: { relPath: string; kind: string; name?: string; isTab?: boolean; tabId?: string }) => {
     const win = BrowserWindow.fromWebContents(event.sender) ?? mainWindow
     if (!win) return
     // Only the window whose menu was clicked should act on it — broadcasting

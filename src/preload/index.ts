@@ -110,9 +110,9 @@ const api = {
     }
   },
   copyPath: (p: string): Promise<string | null> => ipcRenderer.invoke('file:copyPath', p),
-  showItemMenu: (payload: { relPath: string; kind: string; name?: string; isTab?: boolean }): Promise<void> =>
+  showItemMenu: (payload: { relPath: string; kind: string; name?: string; isTab?: boolean; tabId?: string }): Promise<void> =>
     ipcRenderer.invoke('ui:itemMenu', payload),
-  onItemAction: (cb: (payload: { action: string; relPath: string; kind: string; name?: string }) => void): void => {
+  onItemAction: (cb: (payload: { action: string; relPath: string; kind: string; name?: string; tabId?: string }) => void): void => {
     ipcRenderer.removeAllListeners('item:action')
     ipcRenderer.on('item:action', (_e, payload) => cb(payload))
   },

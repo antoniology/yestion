@@ -111,8 +111,8 @@ export interface Api {
   importImage: (payload: { dir: string; name: string; mimeType?: string; data: string }) => Promise<{ name: string; path: string } | null>
   getPathForFile: (file: File) => string
   copyPath: (p: string) => Promise<string | null>
-  showItemMenu: (payload: { relPath: string; kind: string; name?: string; isTab?: boolean }) => Promise<void>
-  onItemAction: (cb: (payload: { action: string; relPath: string; kind: string; name?: string }) => void) => void
+  showItemMenu: (payload: { relPath: string; kind: string; name?: string; isTab?: boolean; tabId?: string }) => Promise<void>
+  onItemAction: (cb: (payload: { action: string; relPath: string; kind: string; name?: string; tabId?: string }) => void) => void
   agentSessions: () => Promise<
     { path: string; id: string; name?: string; firstMessage: string; created: string; modified: string; messageCount: number }[]
   >
